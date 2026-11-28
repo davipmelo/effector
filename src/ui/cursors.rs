@@ -1,7 +1,8 @@
-//! Bitmap mouse cursors (0.9.2): a magnifier (+ / −) and an open / closed hand for the canvas.
-//! Windows has no system zoom or grab-hand cursor (winit shows an arrow / four-way arrows), so the
-//! app draws its own and hands them to the OS through `PlatformOutput::cursor_image`, the same on
-//! every platform.
+//! Mouse cursors for the canvas: a magnifier (+ / −) and an open / closed hand. macOS has them
+//! natively (winit maps them to Apple's cursors), so they are used there. Windows has no system
+//! zoom or grab-hand cursor (winit shows an arrow / four-way arrows), so the app draws its own,
+//! about the size of the arrow pointer (0.9.3), and hands them to the OS through
+//! `PlatformOutput::cursor_image`.
 
 use std::sync::{Arc, OnceLock};
 
@@ -17,40 +18,57 @@ pub enum Cursor {
 }
 
 const S: u32 = 32;
+/// The drawings are made on a 32-px grid and shrunk by this much, so they come out about the size
+/// of the system arrow (≈ 20 px) instead of filling the whole 32-px cursor.
+const K: f32 = 0.66;
 
 /// Shows `c` as the mouse cursor this frame (call after anything else that sets the cursor).
 pub fn set(ctx: &egui::Context, c: Cursor) {
-    let img = image(c);
+    let img = image(c, ctx.pixels_per_point());
     let fallback = match c {
         Cursor::ZoomIn => egui::CursorIcon::ZoomIn,
         Cursor::ZoomOut => egui::CursorIcon::ZoomOut,
         Cursor::Hand => egui::CursorIcon::Grab,
         Cursor::HandClosed => egui::CursorIcon::Grabbing,
     };
+    // macOS: Apple's own magnifier / hand cursors
+    let img = if cfg!(target_os = "macos") { None } else { Some(img) };
     ctx.output_mut(|o| {
         o.cursor_icon = fallback;
-        o.cursor_image = Some(img);
+        o.cursor_image = img;
     });
 }
 
 /// Back to the normal cursors (the bitmap is sticky between frames, so this runs every frame).
 pub fn clear(ctx: &egui::Context) { ctx.output_mut(|o| o.cursor_image = None); }
 
-fn image(c: Cursor) -> CustomCursorImage {
-    static CACHE: OnceLock<[CustomCursorImage; 4]> = OnceLock::new();
-    let all = CACHE.get_or_init(|| [draw(Cursor::ZoomIn), draw(Cursor::ZoomOut), draw(Cursor::Hand), draw(Cursor::HandClosed)]);
-    all[c as usize].clone()
+/// The bitmap for `c` at the screen's scale (like the system pointer, which grows at 125 % / 150 %).
+fn image(c: Cursor, ppp: f32) -> CustomCursorImage {
+    static CACHE: std::sync::Mutex<Vec<(Cursor, u32, CustomCursorImage)>> = std::sync::Mutex::new(vec![]);
+    let scale = (ppp.clamp(1.0, 4.0) * 4.0).round() as u32; // quarter steps
+    let mut cache = CACHE.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some((_, _, img)) = cache.iter().find(|(k, s, _)| *k == c && *s == scale) {
+        return img.clone();
+    }
+    let img = draw_scaled(c, scale as f32 / 4.0);
+    cache.push((c, scale, img.clone()));
+    img
 }
 
-fn draw(c: Cursor) -> CustomCursorImage {
-    let mut pm = Pixmap::new(S, S).expect("pixmap");
+#[cfg(test)]
+fn draw(c: Cursor) -> CustomCursorImage { draw_scaled(c, 1.0) }
+
+fn draw_scaled(c: Cursor, dpi: f32) -> CustomCursorImage {
+    let side = (S as f32 * dpi).round() as u32;
+    let k = K * dpi;
+    let mut pm = Pixmap::new(side, side).expect("pixmap");
     let mut black = Paint::default();
     black.set_color_rgba8(20, 20, 20, 255);
     black.anti_alias = true;
     let mut white = Paint::default();
     white.set_color_rgba8(255, 255, 255, 255);
     white.anti_alias = true;
-    let id = Transform::identity();
+    let id = Transform::from_scale(k, k);
     let hotspot;
     match c {
         Cursor::ZoomIn | Cursor::ZoomOut => {
@@ -80,7 +98,7 @@ fn draw(c: Cursor) -> CustomCursorImage {
             }
             let sign = sign.finish().unwrap();
             pm.stroke_path(&sign, &black, &Stroke { width: 2.0, line_cap: tiny_skia::LineCap::Round, ..Default::default() }, id, None);
-            hotspot = [cx as u16, cy as u16];
+            hotspot = [(cx * k).round() as u16, (cy * k).round() as u16];
         }
         Cursor::Hand | Cursor::HandClosed => {
             let closed = c == Cursor::HandClosed;
@@ -118,7 +136,7 @@ fn draw(c: Cursor) -> CustomCursorImage {
             if let Some(g) = gaps.finish() {
                 pm.stroke_path(&g, &black, &Stroke { width: 1.1, line_cap: tiny_skia::LineCap::Round, ..Default::default() }, id, None);
             }
-            hotspot = [16, 14];
+            hotspot = [(16.0 * k).round() as u16, (14.0 * k).round() as u16];
         }
     }
     // straight (non-premultiplied) RGBA for the OS
@@ -126,7 +144,7 @@ fn draw(c: Cursor) -> CustomCursorImage {
         let c = p.demultiply();
         [c.red(), c.green(), c.blue(), c.alpha()]
     }).collect();
-    CustomCursorImage { rgba: Arc::from(rgba.into_boxed_slice()), size: [S as u16, S as u16], hotspot }
+    CustomCursorImage { rgba: Arc::from(rgba.into_boxed_slice()), size: [side as u16, side as u16], hotspot }
 }
 
 /// A vertical capsule (rounded bar) of width `w` centred on `x`, from `top` to `bottom`.
@@ -148,7 +166,7 @@ mod tests {
         for c in [Cursor::ZoomIn, Cursor::ZoomOut, Cursor::Hand, Cursor::HandClosed] {
             let i = draw(c);
             assert_eq!(i.rgba.len(), (S * S * 4) as usize);
-            assert!(i.rgba.chunks(4).filter(|p| p[3] > 200).count() > 60, "{c:?} is almost empty");
+            assert!(i.rgba.chunks(4).filter(|p| p[3] > 200).count() > 30, "{c:?} is almost empty");
             // `EFFECTOR_CURSOR_DUMP=<dir>` writes them out to look at
             if let Ok(dir) = std::env::var("EFFECTOR_CURSOR_DUMP") {
                 let img = image::RgbaImage::from_raw(S, S, i.rgba.to_vec()).unwrap();

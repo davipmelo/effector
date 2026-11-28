@@ -29,7 +29,7 @@ Editor de efeitos para fotos em camadas, para **Windows** e **macOS**. Você emp
 - **Editar:** os controles do layer selecionado.
 - **Recorte** com proporções prontas ou personalizadas ("2,39x1").
 - **Canvas & Bordas:** encaixa a foto em outra proporção (Instagram, impressão…) com borda de cor, degradê ou foto desfocada, cantos arredondados e sombra.
-- **Máscaras** (atalhos do Lightroom Classic): **Pincel** (K), **Gradiente Linear** (M), **Gradiente Radial** (⇧M), **Selecionar Assunto** (⇧S) e **Selecionar Fundo** (⇧G), desenhadas e ajustadas na imagem, com partes que somam, subtraem ou se cruzam e sobreposição vermelha (O). Uma máscara pode limitar vários efeitos.
+- **Máscaras** (atalhos do Lightroom Classic): **Pincel** (K), **Gradiente Linear** (M), **Gradiente Radial** (⇧M), **Selecionar Assunto** (⇧S), **Selecionar Fundo** (⇧G) e **Faixa de Luminância** (as altas luzes, as sombras ou uma faixa de luz da foto original), desenhadas e ajustadas na imagem, com partes que somam, subtraem ou se cruzam e sobreposição vermelha (O). Uma máscara pode limitar vários efeitos.
 
 ### Assunto por IA
 - O app encontra o assunto principal da foto no próprio computador (IS-Net): máscaras de **Assunto** e **Fundo** (para limitar qualquer efeito), bokeh atrás do assunto.
@@ -40,6 +40,7 @@ Editor de efeitos para fotos em camadas, para **Windows** e **macOS**. Você emp
 
 ### Várias imagens
 - **Filmstrip** com várias fotos abertas, cada uma com os próprios layers; **sincronizar**, copiar e colar ajustes entre fotos.
+- **Bandeiras** (P / U) e **estrelas** (0–5), como no Lightroom, e uma **barra de filtros** sobre a filmstrip (com / sem bandeira, estrelas com ≤ < = > ≥).
 - Formatos: JPG, PNG, HEIC, TIFF, RAW (CR3, ARW, NEF, DNG…), com revelação própria parecida com o JPEG da câmera (igual no Windows e no Mac). **Ctrl+V / ⌘V** cola imagens na filmstrip.
 
 ### Exportar

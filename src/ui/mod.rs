@@ -736,7 +736,9 @@ impl eframe::App for EffectorUi {
                 egui::Panel::bottom("infobar").exact_size(28.0).frame(egui::Frame::new().fill(panel_bg())).show_separator_line(true).show(ui, |ui| self.info_bar(ui));
                 if settings::get().show_filmstrip && !self.app.docs.is_empty() {
                     let fr = egui::Panel::bottom("filmstrip").exact_size(84.0).frame(egui::Frame::new().fill(panel_bg())).show_separator_line(false).show(ui, |ui| filmstrip::filmstrip(ui, &mut self.app));
-                    self.filmstrip_rect = fr.response.rect;
+                    // the filter bar sits right above the strip (0.9.3)
+                    let fb = egui::Panel::bottom("filterbar").exact_size(26.0).frame(egui::Frame::new().fill(panel_bg())).show_separator_line(false).show(ui, |ui| filmstrip::filter_bar(ui, &mut self.app));
+                    self.filmstrip_rect = fr.response.rect.union(fb.response.rect);
                 }
             }
             if let Some(p) = ctx.input(|i| if i.pointer.any_pressed() { i.pointer.interact_pos() } else { None }) {
@@ -830,6 +832,11 @@ impl EffectorUi {
                 }
                 // resetmenu: the Reset pop-up of the right sidebar; texlist: the texture list of the
                 // selected Image Overlay layer
+                // flag / rate:<0-5>: the active photo; ffilter:<flag|noflag> / sfilter:<n>: filmstrip filters
+                "flag" => self.app.set_rating(Some(true), None),
+                "rate" => self.app.set_rating(None, Some(arg.parse().unwrap_or(0))),
+                "ffilter" => self.app.strip_filter.flag = Some(arg != "noflag"),
+                "sfilter" => self.app.strip_filter.stars = arg.parse().ok(),
                 // group: groups every layer; label:<colour>: colour label of the selected layer
                 "group" => {
                     self.app.select_all_layers();

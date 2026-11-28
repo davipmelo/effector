@@ -147,6 +147,7 @@ pub fn test_mask_shape(kind: &str) -> Option<MaskShape> {
         "background" => MaskShape::background_default(),
         "linear" => MaskShape::linear_default(),
         "radial" => MaskShape::radial_default(),
+        "luminance" => MaskShape::luminance_default(),
         "brush" => MaskShape::Brush {
             strokes: vec![BrushStroke { erase: false, size: 0.06, feather: 0.6, flow: 0.8, points: (0..=40).map(|i| [0.15 + i as f32 * 0.0175, 0.3 + (i as f32 * 0.25).sin() * 0.15]).collect() }],
         },

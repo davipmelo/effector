@@ -209,6 +209,10 @@ pub fn part_texture(shape: &MaskShape, ctx: &mut Ctx) -> Option<T> {
             let inv = if matches!(shape, MaskShape::Background { .. }) { 1.0 } else { 0.0 };
             ctx.apply("k_subjectmask", &[&b], &[thr, hw, inv])
         }
+        MaskShape::Luminance { low, high, smooth } => {
+            // measured on the original photo (cropped, at render size), not on the effects
+            ctx.apply_sized("k_lummask", &[&src], &[*low as f32, *high as f32, *smooth as f32], None, w, h)
+        }
         MaskShape::Depth { from, to, feather } => {
             let d = ctx.subject()?;
             ctx.apply("k_depthmask", &[&d], &[1.0, *from as f32, *to as f32, *feather as f32, 0.0, 0.0, 0.0])

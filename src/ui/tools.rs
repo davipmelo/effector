@@ -193,12 +193,13 @@ fn mode_button(ui: &mut Ui, mode: MaskMode, label: &str) -> egui::Response {
 }
 
 /// The five ways to make a mask (Lightroom Classic order), with their shortcut actions.
-const MASK_KINDS: [(&str, &str, Action); 5] = [
+const MASK_KINDS: [(&str, &str, Action); 6] = [
     ("mask.subject", "Select Subject", Action::MaskSubject),
     ("mask.background", "Select Background", Action::MaskBackground),
     ("paintbrush", "Brush", Action::MaskBrush),
     ("mask.linear", "Linear Gradient", Action::MaskLinear),
     ("mask.radial", "Radial Gradient", Action::MaskRadial),
+    ("sun.max", "Luminance Range", Action::MaskLuminance),
 ];
 
 /// Starts making a part of kind `i` of `MASK_KINDS`: AI kinds are added at once, drawing kinds
@@ -210,6 +211,9 @@ fn begin_kind(app: &mut AppState, i: usize, into: Option<(Uuid, MaskMode)>) {
         }
         1 => {
             app.add_mask_part(MaskShape::background_default(), into);
+        }
+        5 => {
+            app.add_mask_part(MaskShape::luminance_default(), into);
         }
         _ => {
             app.mask_draw_into = into;
@@ -229,7 +233,7 @@ fn kinds_menu(ui: &mut Ui) -> Option<usize> {
     ui.set_min_width(230.0);
     let mut out = None;
     for (i, (sym, label, action)) in MASK_KINDS.iter().enumerate() {
-        if i == 2 {
+        if i == 2 || i == 5 {
             ui.separator();
         }
         let keys = shortcuts::display(*action);
@@ -662,6 +666,21 @@ fn mask_part(ui: &mut Ui, app: &mut AppState, mask: &Mask, i: usize, part: &Mask
                             });
                         }
                     }
+                    MaskShape::Luminance { low, high, smooth } => {
+                        if let Some((lo, hi)) = luminance_range_bar(ui, id.with("range"), low, high, smooth) {
+                            set(app, "range", &move |p| if let MaskShape::Luminance { low, high, .. } = &mut p.shape { *low = lo; *high = hi });
+                        }
+                        if let Some(v) = sl(ui, "lo", "Low", low * 100.0, 0.0, 100.0, 60.0, "") {
+                            set(app, "lo", &move |p| if let MaskShape::Luminance { low, high, .. } = &mut p.shape { *low = (v / 100.0).min(*high) });
+                        }
+                        if let Some(v) = sl(ui, "hi", "High", high * 100.0, 0.0, 100.0, 100.0, "") {
+                            set(app, "hi", &move |p| if let MaskShape::Luminance { low, high, .. } = &mut p.shape { *high = (v / 100.0).max(*low) });
+                        }
+                        if let Some(v) = sl(ui, "smooth", "Smoothness", smooth * 100.0, 0.0, 100.0, 15.0, "%") {
+                            set(app, "smooth", &move |p| if let MaskShape::Luminance { smooth, .. } = &mut p.shape { *smooth = v / 100.0 });
+                        }
+                        hint(ui, &tr("Measured on the original photo, not on the effects."));
+                    }
                     MaskShape::Depth { .. } => {}
                 }
                 if let Some(v) = toggle_row(ui, &keys_hint(&format!("{}  (')", tr("Invert"))), part.invert) {
@@ -686,4 +705,47 @@ fn mask_part(ui: &mut Ui, app: &mut AppState, mask: &Mask, i: usize, part: &Mask
 pub fn paint_mask_overlay(ui: &Ui, app: &AppState, tex: egui::TextureId, img_rect: Rect, clip: Rect) {
     let r = super::mask_canvas::photo_rect(app, img_rect);
     ui.painter().with_clip_rect(clip).image(tex, r, Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::WHITE);
+}
+
+/// Luminance range control (0.9.3): black → white bar with the selected range lit, its soft edges
+/// shaded, and two handles for the low / high ends. Returns the new (low, high) while dragging.
+fn luminance_range_bar(ui: &mut Ui, id: Id, low: f64, high: f64, smooth: f64) -> Option<(f64, f64)> {
+    let w = ui.available_width();
+    let (r, _) = ui.allocate_exact_size(vec2(w, 34.0), Sense::hover());
+    let bar = Rect::from_min_max(pos2(r.left() + 7.0, r.top() + 6.0), pos2(r.right() - 7.0, r.top() + 22.0));
+    // the gradient, dimmed outside the selection (with the soft edges in between)
+    let n = 64;
+    for i in 0..n {
+        let t0 = i as f32 / n as f32;
+        let t1 = (i + 1) as f32 / n as f32;
+        let t = ((t0 + t1) / 2.0) as f64;
+        let g = (t * 255.0) as u8;
+        let s = smooth.max(1e-4);
+        let sel = (((t - (low - s)) / s).clamp(0.0, 1.0) * (1.0 - ((t - high) / s).clamp(0.0, 1.0))).max(if (low <= 0.0005 && t <= low) || (high >= 0.9995 && t >= high) { 1.0 } else { 0.0 });
+        let seg = Rect::from_min_max(pos2(bar.left() + bar.width() * t0, bar.top()), pos2(bar.left() + bar.width() * t1 + 0.5, bar.bottom()));
+        ui.painter().rect_filled(seg, CornerRadius::ZERO, Color32::from_gray(g));
+        ui.painter().rect_filled(seg, CornerRadius::ZERO, Color32::from_black_alpha(((1.0 - sel) * 170.0) as u8));
+    }
+    ui.painter().rect_stroke(bar, CornerRadius::same(3), Stroke::new(1.0, separator()), egui::StrokeKind::Outside);
+    let x_of = |v: f64| bar.left() + bar.width() * v as f32;
+    let mut out = None;
+    for (k, v) in [(0usize, low), (1usize, high)] {
+        let x = x_of(v);
+        let hr = Rect::from_center_size(pos2(x, bar.bottom() + 5.0), vec2(14.0, 14.0));
+        let resp = ui.interact(hr.expand(3.0), id.with(k), Sense::drag());
+        let hot = resp.hovered() || resp.dragged();
+        // a small triangle under the bar
+        let pts = vec![pos2(x, bar.bottom() + 1.0), pos2(x - 6.0, bar.bottom() + 11.0), pos2(x + 6.0, bar.bottom() + 11.0)];
+        ui.painter().add(egui::Shape::convex_polygon(pts, if hot { ACCENT } else { text() }, Stroke::new(1.0, Color32::from_black_alpha(160))));
+        if hot {
+            ui.ctx().set_cursor_icon(egui::CursorIcon::ResizeHorizontal);
+        }
+        if resp.dragged() {
+            if let Some(p) = resp.interact_pointer_pos() {
+                let nv = (((p.x - bar.left()) / bar.width()) as f64).clamp(0.0, 1.0);
+                out = Some(if k == 0 { (nv.min(high), high) } else { (low, nv.max(low)) });
+            }
+        }
+    }
+    out
 }

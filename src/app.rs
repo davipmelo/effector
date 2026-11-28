@@ -175,6 +175,8 @@ pub struct AppState {
     pub active_id: Option<Uuid>,
     /// Images selected in the filmstrip (for sync / batch export).
     pub strip_selection: HashSet<Uuid>,
+    /// Filmstrip filters (flag / stars, 0.9.3).
+    pub strip_filter: StripFilter,
     pub show_sync: bool,
 
     /// Primary selection (shown in the inspector).
@@ -295,6 +297,7 @@ impl AppState {
             docs: vec![],
             active_id: None,
             strip_selection: HashSet::new(),
+            strip_filter: StripFilter::default(),
             show_sync: false,
             selected_id: None,
             selected_ids: HashSet::new(),
@@ -473,14 +476,23 @@ impl AppState {
         }
     }
 
+    /// Left / Right: the previous / next photo the filmstrip filters let through.
     pub fn activate_next(&mut self, delta: i64) {
         let Some(i) = self.active_index() else { return };
-        let n = (i as i64 + delta).clamp(0, self.docs.len() as i64 - 1) as usize;
-        if n != i {
-            let id = self.docs[n].id;
+        let f = self.strip_filter;
+        // the active photo may itself be filtered out: search from its place in the strip
+        let target = if delta > 0 {
+            self.docs[i + 1..].iter().find(|d| f.passes(&d.state)).map(|d| d.id)
+        } else {
+            self.docs[..i].iter().rev().find(|d| f.passes(&d.state)).map(|d| d.id)
+        };
+        if let Some(id) = target {
             self.activate(id);
         }
     }
+
+    /// Photos the filmstrip shows (all of them when no filter is on).
+    pub fn visible_docs(&self) -> Vec<Uuid> { self.docs.iter().filter(|d| self.strip_filter.passes(&d.state)).map(|d| d.id).collect() }
 
     /// Asks before closing images that have effects.
     pub fn request_close(&mut self, ids: HashSet<Uuid>) {
@@ -627,6 +639,51 @@ impl AppState {
             self.make_strip_thumb(id);
         }
         self.flash(&trf("Settings pasted to %d images", &[&ids.len()]));
+        self.schedule_session_save();
+    }
+
+    /// Flag (P / U) and stars (0–5) of the photos selected in the filmstrip (or the active one),
+    /// one undo step per photo (0.9.3).
+    pub fn set_rating(&mut self, flag: Option<bool>, stars: Option<u8>) {
+        let mut ids = self.strip_selection.clone();
+        ids.extend(self.active_id);
+        let active = self.active_id;
+        for t in self.docs.iter_mut().filter(|d| ids.contains(&d.id) && Some(d.id) != active) {
+            let before = t.state.clone();
+            if let Some(f) = flag {
+                t.state.flag = f;
+            }
+            if let Some(s) = stars {
+                t.state.rating = s.min(5);
+            }
+            if t.state != before {
+                t.undo.push(before);
+                t.redo.clear();
+                t.is_dirty = true;
+            }
+        }
+        if active.map(|a| ids.contains(&a)).unwrap_or(false) {
+            self.edit(None, |s| {
+                if let Some(f) = flag {
+                    s.flag = f;
+                }
+                if let Some(r) = stars {
+                    s.rating = r.min(5);
+                }
+            });
+        }
+        let n = ids.len();
+        let msg = match (flag, stars) {
+            (Some(true), _) => tr("Flagged"),
+            (Some(false), _) => tr("Flag removed"),
+            (_, Some(0)) => tr("Stars cleared"),
+            (_, Some(1)) => tr("1 star"),
+            (_, Some(s)) => trf("%d stars", &[&s]),
+            _ => String::new(),
+        };
+        if !msg.is_empty() {
+            self.flash(&if n > 1 { format!("{msg} · {}", trf("%d images", &[&n])) } else { msg });
+        }
         self.schedule_session_save();
     }
 
@@ -2321,6 +2378,20 @@ impl AppState {
                     self.add_mask_part(MaskShape::background_default(), into);
                 }
             }
+            Action::FlagPick => self.set_rating(Some(true), None),
+            Action::Unflag => self.set_rating(Some(false), None),
+            Action::Rate0 => self.set_rating(None, Some(0)),
+            Action::Rate1 => self.set_rating(None, Some(1)),
+            Action::Rate2 => self.set_rating(None, Some(2)),
+            Action::Rate3 => self.set_rating(None, Some(3)),
+            Action::Rate4 => self.set_rating(None, Some(4)),
+            Action::Rate5 => self.set_rating(None, Some(5)),
+            Action::MaskLuminance => {
+                if has {
+                    let into = self.mask_draw_into.take();
+                    self.add_mask_part(MaskShape::luminance_default(), into);
+                }
+            }
             Action::Deselect => {
                 self.set_selected(None);
                 self.selected_ids.clear();
@@ -2390,5 +2461,90 @@ impl ResetParts {
         if self.canvas {
             s.canvas = None;
         }
+    }
+}
+
+/// How the star filter compares (0.9.3).
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub enum StarOp {
+    Lte,
+    Lt,
+    Eq,
+    Gt,
+    #[default]
+    Gte,
+}
+
+impl StarOp {
+    pub const ALL: [StarOp; 5] = [StarOp::Lte, StarOp::Lt, StarOp::Eq, StarOp::Gt, StarOp::Gte];
+    pub fn symbol(&self) -> &'static str {
+        match self {
+            StarOp::Lte => "≤",
+            StarOp::Lt => "<",
+            StarOp::Eq => "=",
+            StarOp::Gt => ">",
+            StarOp::Gte => "≥",
+        }
+    }
+    pub fn label(&self) -> &'static str {
+        match self {
+            StarOp::Lte => "Rating is less than or equal to",
+            StarOp::Lt => "Rating is less than",
+            StarOp::Eq => "Rating is equal to",
+            StarOp::Gt => "Rating is greater than",
+            StarOp::Gte => "Rating is greater than or equal to",
+        }
+    }
+}
+
+/// Filmstrip filters: every active one must match (flagged / not flagged, and the stars compared
+/// with `op`). Unrated photos count as 0 stars.
+#[derive(Clone, Copy, PartialEq, Debug, Default)]
+pub struct StripFilter {
+    pub flag: Option<bool>,
+    pub stars: Option<u8>,
+    pub op: StarOp,
+}
+
+impl StripFilter {
+    pub fn is_active(&self) -> bool { self.flag.is_some() || self.stars.is_some() }
+    pub fn passes(&self, s: &DocumentState) -> bool {
+        if let Some(f) = self.flag {
+            if s.flag != f {
+                return false;
+            }
+        }
+        if let Some(v) = self.stars {
+            let r = s.rating;
+            let ok = match self.op {
+                StarOp::Lte => r <= v,
+                StarOp::Lt => r < v,
+                StarOp::Eq => r == v,
+                StarOp::Gt => r > v,
+                StarOp::Gte => r >= v,
+            };
+            if !ok {
+                return false;
+            }
+        }
+        true
+    }
+}
+
+#[cfg(test)]
+mod filter_tests {
+    use super::*;
+
+    #[test]
+    fn filters_combine_flag_and_stars() {
+        let st = |flag: bool, rating: u8| DocumentState { flag, rating, ..Default::default() };
+        let f = StripFilter { flag: Some(true), stars: Some(4), op: StarOp::Gte };
+        assert!(f.passes(&st(true, 4)) && f.passes(&st(true, 5)));
+        assert!(!f.passes(&st(false, 5)) && !f.passes(&st(true, 3)));
+        let f = StripFilter { flag: None, stars: Some(2), op: StarOp::Lt };
+        assert!(f.passes(&st(false, 0)) && f.passes(&st(true, 1)) && !f.passes(&st(false, 2)));
+        let f = StripFilter { flag: Some(false), stars: None, op: StarOp::Eq };
+        assert!(f.passes(&st(false, 3)) && !f.passes(&st(true, 0)));
+        assert!(StripFilter::default().passes(&st(false, 0)));
     }
 }

@@ -166,11 +166,11 @@ pub enum Action {
     PrevImage, NextImage, Filmstrip, SyncSettings, CloseImage,
     ZoomIn, ZoomOut, ZoomFit, Zoom100, Present, Compare, Randomize, CopyLayers, PasteLayers, ShowLayers, ShowPresets,
     CopySettings, PasteSettings, ResetSettings, TogglePanels, ToggleAllPanels, SelectAll, Deselect,
-    ShowClipping, ToggleHistogram, ToolEdit, ToolCanvas, ToolMasks, MaskBrush, MaskLinear, MaskRadial, MaskSubject, MaskBackground,
+    ShowClipping, ToggleHistogram, ToolEdit, ToolCanvas, ToolMasks, MaskBrush, MaskLinear, MaskRadial, MaskSubject, MaskBackground, MaskLuminance, FlagPick, Unflag, Rate0, Rate1, Rate2, Rate3, Rate4, Rate5,
 }
 
 impl Action {
-    pub const ALL: [Action; 52] = [
+    pub const ALL: [Action; 61] = [
         Action::Open, Action::Save, Action::SaveAs, Action::Export, Action::CopyResult, Action::Paste, Action::Undo, Action::Redo,
         Action::CommandPalette, Action::AddEffect, Action::BeforeAfter, Action::Crop, Action::Group, Action::Ungroup, Action::Duplicate,
         Action::Delete, Action::ToggleVisibility, Action::MoveUp, Action::MoveDown, Action::PrevImage, Action::NextImage,
@@ -179,7 +179,8 @@ impl Action {
         Action::ShowPresets, Action::CopySettings, Action::PasteSettings, Action::ResetSettings, Action::TogglePanels,
         Action::ToggleAllPanels, Action::SelectAll, Action::Deselect, Action::ShowClipping, Action::ToggleHistogram,
         Action::ToolEdit, Action::ToolCanvas, Action::ToolMasks, Action::MaskBrush, Action::MaskLinear, Action::MaskRadial,
-        Action::MaskSubject, Action::MaskBackground,
+        Action::MaskSubject, Action::MaskBackground, Action::MaskLuminance,
+        Action::FlagPick, Action::Unflag, Action::Rate0, Action::Rate1, Action::Rate2, Action::Rate3, Action::Rate4, Action::Rate5,
     ];
 
     /// Stable id (same raw values as the macOS app).
@@ -198,7 +199,7 @@ impl Action {
             ToggleAllPanels => "toggleAllPanels", SelectAll => "selectAll", Deselect => "deselect",
             ShowClipping => "showClipping", ToggleHistogram => "toggleHistogram", ToolEdit => "toolEdit",
             ToolCanvas => "toolCanvas", ToolMasks => "toolMasks", MaskBrush => "maskBrush", MaskLinear => "maskLinear",
-            MaskRadial => "maskRadial", MaskSubject => "maskSubject", MaskBackground => "maskBackground",
+            MaskRadial => "maskRadial", MaskSubject => "maskSubject", MaskBackground => "maskBackground", MaskLuminance => "maskLuminance", FlagPick => "flagPick", Unflag => "unflag", Rate0 => "rate0", Rate1 => "rate1", Rate2 => "rate2", Rate3 => "rate3", Rate4 => "rate4", Rate5 => "rate5",
         }
     }
 
@@ -257,6 +258,15 @@ impl Action {
             MaskRadial => "Mask: Radial Gradient",
             MaskSubject => "Mask: Select Subject",
             MaskBackground => "Mask: Select Background",
+            MaskLuminance => "Mask: Luminance Range",
+            FlagPick => "Flag Photo",
+            Unflag => "Remove Flag",
+            Rate0 => "Clear Stars",
+            Rate1 => "1 Star",
+            Rate2 => "2 Stars",
+            Rate3 => "3 Stars",
+            Rate4 => "4 Stars",
+            Rate5 => "5 Stars",
         }
     }
 
@@ -299,7 +309,7 @@ impl Action {
             CopyLayers => k("c", true, false, true),
             PasteLayers => k("v", true, false, true),
             ShowLayers => k("l", false, false, false),
-            ShowPresets => k("p", false, false, false),
+            ShowPresets => k("p", false, true, false),
             CopySettings => k("c", true, true, false),
             PasteSettings => k("v", true, true, false),
             ResetSettings => k("r", true, true, false),
@@ -318,6 +328,17 @@ impl Action {
             MaskRadial => k("m", false, true, false),
             MaskSubject => k("s", false, true, false),
             MaskBackground => k("g", false, true, false),
+            // Lightroom has no default key for it
+            MaskLuminance => None,
+            // Lightroom Classic: P flags, U removes the flag, 0–5 set the stars
+            FlagPick => k("p", false, false, false),
+            Unflag => k("u", false, false, false),
+            Rate0 => k("0", false, false, false),
+            Rate1 => k("1", false, false, false),
+            Rate2 => k("2", false, false, false),
+            Rate3 => k("3", false, false, false),
+            Rate4 => k("4", false, false, false),
+            Rate5 => k("5", false, false, false),
         }
     }
 

@@ -11,6 +11,7 @@ include!("l10n_pt_082.rs");
 include!("l10n_pt_090.rs");
 include!("l10n_pt_091.rs");
 include!("l10n_pt_092.rs");
+include!("l10n_pt_093.rs");
 
 static PORTUGUESE: AtomicBool = AtomicBool::new(false);
 
@@ -19,7 +20,7 @@ pub fn is_portuguese() -> bool { PORTUGUESE.load(Ordering::Relaxed) }
 
 fn table() -> &'static HashMap<&'static str, &'static str> {
     static T: OnceLock<HashMap<&'static str, &'static str>> = OnceLock::new();
-    T.get_or_init(|| PT.iter().chain(PT_080.iter()).chain(PT_081.iter()).chain(PT_082.iter()).chain(PT_090.iter()).chain(PT_091.iter()).chain(PT_092.iter()).copied().collect())
+    T.get_or_init(|| PT.iter().chain(PT_080.iter()).chain(PT_081.iter()).chain(PT_082.iter()).chain(PT_090.iter()).chain(PT_091.iter()).chain(PT_092.iter()).chain(PT_093.iter()).copied().collect())
 }
 
 /// Translates an English UI string.

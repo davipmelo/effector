@@ -4,6 +4,7 @@
 - **⌘O** (pode escolher várias), arrastar arquivos para a janela ou **⌘V** para colar. Cada imagem entra na **filmstrip** embaixo da tela, com os próprios efeitos, recorte, canvas e histórico de desfazer.
 - **← / →** trocam de imagem. **F6** mostra ou esconde a filmstrip. **⌘W** fecha a imagem atual. A rodinha do mouse (sem Shift) rola a filmstrip.
 - **⌫ (Delete)**: com fotos selecionadas na filmstrip (último clique nela), fecha essas fotos; pergunta antes se tiverem alterações. Fora da filmstrip, exclui os layers selecionados.
+- **Bandeiras e estrelas** (como no Lightroom): **P** marca a bandeira, **U** tira; **1–5** dão estrelas e **0** tira. Vale para a foto aberta ou para todas as selecionadas na filmstrip. A **barra de filtros** logo acima da filmstrip mostra só as fotos **com** ou **sem bandeira** e/ou com estrelas **≤ < = > ≥** à estrela escolhida (clique na comparação para trocar). Com vários filtros, a foto precisa passar em todos. **← / →** só passam pelas fotos que aparecem.
 - Na filmstrip: clique abre; **⌘-clique** ou **⇧-clique** seleciona várias. O botão **⟳** (ou **⇧⌘S**, como no Lightroom) **sincroniza** os ajustes da imagem ativa nas selecionadas (layers — substituindo ou por cima —, recorte e canvas). Clique direito: copiar/colar ajustes, limpar, mostrar no Finder, fechar. **⇧⌘C / ⇧⌘V** copiam e colam os ajustes, **⇧⌘R** redefine, **⌘A** (depois de clicar na filmstrip) seleciona todas.
 - **Exportar** com várias imagens: escolha "Esta imagem", "Selecionadas" ou "Todas"; cada uma sai com os próprios efeitos, com o nome montado pelo modelo de nomes do export.
 - Formatos aceitos: JPG, PNG, HEIC, TIFF, RAW (CR3, ARW, NEF, DNG…) e projetos `.effector`.
@@ -38,7 +39,7 @@
 - **Reset** e **Exportar** ficam fixos embaixo da sidebar da direita. **Reset** abre um menu para escolher o que redefinir (Efeitos, Máscaras, Recorte, Canvas) e **Aplicar**; ⌘Z desfaz.
 
 ## Presets
-- Botão **Presets** (ou **P**): abre os presets na **metade de baixo da sidebar**, dividindo o espaço com os layers (arraste a divisória para mudar a proporção; duplo clique volta para a metade). O painel fica aberto depois de aplicar e só fecha no **✕** ou no **P**; o app lembra se estava aberto. As setas navegam nos presets enquanto o mouse está sobre o painel ou a busca está ativa. Clique num preset para adicioná-lo **por cima como grupo**. São 100 presets do app, separados em DM's Specials, Cinema, Filme, Retrato & Luz, Y2K & Digital, Vídeo Retrô, Impressão & Gráfico, Pixel & Código, Filtros de Lente e Rastreio & HUD. Cada um combina de 3 a 8 efeitos (alguns organizados em grupos, como "Grade" e "Lens"), com grão fino e discreto.
+- Botão **Presets** (ou **⇧P**): abre os presets na **metade de baixo da sidebar**, dividindo o espaço com os layers (arraste a divisória para mudar a proporção; duplo clique volta para a metade). O painel fica aberto depois de aplicar e só fecha no **✕** ou no **⇧P**; o app lembra se estava aberto. As setas navegam nos presets enquanto o mouse está sobre o painel ou a busca está ativa. Clique num preset para adicioná-lo **por cima como grupo**. São 100 presets do app, separados em DM's Specials, Cinema, Filme, Retrato & Luz, Y2K & Digital, Vídeo Retrô, Impressão & Gráfico, Pixel & Código, Filtros de Lente e Rastreio & HUD. Cada um combina de 3 a 8 efeitos (alguns organizados em grupos, como "Grade" e "Lens"), com grão fino e discreto.
 - O botão **+** salva a pilha atual como preset.
 - Menu ⋯: salvar a pilha atual, importar e exportar (`.effectorpreset`), mostrar ou ocultar os presets do app.
 
@@ -135,7 +136,9 @@ Baseados no **Lightroom Classic** quando a função existe lá, e no **Photoshop
 | Ajustar ↔ 100% / 100% | Z / ⌘1 |
 | Filmstrip | F6 |
 | Esconder barras laterais / todos os painéis | Tab / ⇧Tab |
-| Fechar painéis / Presets | L / P |
+| Fechar painéis / Presets | L / ⇧P |
+| Bandeira / tirar bandeira | P / U |
+| Estrelas | 1 – 5 (0 tira) |
 | Tela cheia | F |
 | Fechar imagem | ⌘W |
 | Aleatorizar layer | ⇧R |
@@ -240,3 +243,9 @@ Baseados no **Lightroom Classic** quando a função existe lá, e no **Photoshop
 - **Fibras Brancas** do Papel Rasgado vai até 300%.
 - **RAW** com revelação nova, parecida com o JPEG da câmera, sem tons lavados nem altas luzes coloridas.
 - **⌘V / Ctrl+V** cola imagens (prints, "Copiar imagem", arquivos copiados) na filmstrip e seleciona a nova.
+
+## Novos na 0.9.3
+- **Bandeiras** (P / U) e **estrelas** (1–5, 0 tira) nas fotos, com **barra de filtros** sobre a filmstrip.
+- **Máscara de Faixa de Luminância**: escolha a faixa de luz (altas luzes, sombras…) na barra de preto a branco, com **Suavidade**. Medida na foto original.
+- **Presets** passou para **⇧P**.
+- Cursores de lupa e mão menores; no Mac, os do sistema.

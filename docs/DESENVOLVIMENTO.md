@@ -158,3 +158,9 @@ eles leem `Sources/`, então só funcionam a partir desse checkout antigo.
   Espaço ou botão do meio para arrastar. Desligado na ferramenta de Máscaras.
 - **Grupos (0.9.2):** `LayerNode::label` (cor), `theme::GROUP_LABELS`, linhas-guia em `layers::layers_panel`, painel
   `inspector::group_panel`. Passos de screenshot `group` e `label:<cor>`.
+- **Bandeiras / estrelas / filtros (0.9.3):** `DocumentState::flag` / `rating` (salvos na sessão e no projeto),
+  `AppState::set_rating`, `app::StripFilter` (+ `StarOp`), `filmstrip::filter_bar` (painel `filterbar` acima da filmstrip).
+- **Faixa de Luminância (0.9.3):** `MaskShape::Luminance { low, high, smooth }` + `k_lummask` (sobre `ctx.source`, a foto
+  original recortada), controle `tools::luminance_range_bar`.
+- **Cursores (0.9.3):** `ui/cursors.rs` desenha a 66% e na escala da tela; no macOS usa os cursores do sistema.
+- **Traduções 0.9.3:** `src/l10n_pt_093.rs`.

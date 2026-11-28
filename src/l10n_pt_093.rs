@@ -1,0 +1,37 @@
+// Portuguese strings added in v0.9.3 (key = English text). Later entries override earlier tables.
+pub const PT_093: &[(&str, &str)] = &[
+    // luminance range mask
+    ("Luminance Range", "Faixa de Luminância"),
+    ("Mask: Luminance Range", "Máscara: Faixa de Luminância"),
+    ("Low", "Baixa"),
+    ("Smoothness", "Suavidade"),
+    ("Measured on the original photo, not on the effects.", "Medida na foto original, não nos efeitos."),
+    // flags and stars
+    ("Flag Photo", "Marcar com Bandeira"),
+    ("Remove Flag", "Tirar Bandeira"),
+    ("Clear Stars", "Tirar Estrelas"),
+    ("1 Star", "1 Estrela"),
+    ("2 Stars", "2 Estrelas"),
+    ("3 Stars", "3 Estrelas"),
+    ("4 Stars", "4 Estrelas"),
+    ("5 Stars", "5 Estrelas"),
+    ("Flagged", "Com bandeira"),
+    ("Flag removed", "Bandeira removida"),
+    ("Stars cleared", "Estrelas removidas"),
+    ("1 star", "1 estrela"),
+    ("%d stars", "%d estrelas"),
+    ("%d images", "%d imagens"),
+    // filter bar
+    ("Unflagged", "Sem bandeira"),
+    ("Only flagged photos (P flags, U removes the flag)", "Só fotos com bandeira (P marca, U tira)"),
+    ("Only photos without a flag", "Só fotos sem bandeira"),
+    ("click to change", "clique para trocar"),
+    ("Rating is less than or equal to", "Estrelas menor ou igual a"),
+    ("Rating is less than", "Estrelas menor que"),
+    ("Rating is equal to", "Estrelas igual a"),
+    ("Rating is greater than", "Estrelas maior que"),
+    ("Rating is greater than or equal to", "Estrelas maior ou igual a"),
+    ("%d of %d photos", "%d de %d fotos"),
+    ("Clear filters", "Limpar filtros"),
+    ("No photos match the filters", "Nenhuma foto passa pelos filtros"),
+];

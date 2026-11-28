@@ -829,6 +829,10 @@ pub enum MaskShape {
     /// Everything but the subject (AI).
     #[serde(rename_all = "camelCase")]
     Background { softness: f64, grow: f64 },
+    /// Luminance range (0.9.3): the original photo's tones between `low` and `high` (0..1), fading
+    /// out over `smooth` on both sides.
+    #[serde(rename_all = "camelCase")]
+    Luminance { low: f64, high: f64, smooth: f64 },
 }
 
 impl MaskShape {
@@ -839,6 +843,7 @@ impl MaskShape {
             MaskShape::Radial { .. } => "Radial Gradient",
             MaskShape::Brush { .. } => "Brush",
             MaskShape::Background { .. } => "Background",
+            MaskShape::Luminance { .. } => "Luminance Range",
         }
     }
     pub fn symbol(&self) -> &'static str {
@@ -848,6 +853,7 @@ impl MaskShape {
             MaskShape::Radial { .. } => "mask.radial",
             MaskShape::Brush { .. } => "paintbrush",
             MaskShape::Background { .. } => "mask.background",
+            MaskShape::Luminance { .. } => "sun.max",
         }
     }
     /// Uses the AI subject matte.
@@ -856,6 +862,8 @@ impl MaskShape {
     pub fn radial_default() -> MaskShape { MaskShape::Radial { x: 0.5, y: 0.5, rx: 0.25, ry: 0.18, angle: 0.0, feather: 0.5 } }
     pub fn subject_default() -> MaskShape { MaskShape::Subject { softness: 0.15, grow: 0.0 } }
     pub fn background_default() -> MaskShape { MaskShape::Background { softness: 0.15, grow: 0.0 } }
+    /// Starts on the highlights, like Lightroom.
+    pub fn luminance_default() -> MaskShape { MaskShape::Luminance { low: 0.6, high: 1.0, smooth: 0.15 } }
     pub fn hash_into<H: Hasher>(&self, h: &mut H) {
         let f = |h: &mut H, v: &[f64]| v.iter().for_each(|x| x.to_bits().hash(h));
         match self {
@@ -893,6 +901,10 @@ impl MaskShape {
             MaskShape::Background { softness, grow } => {
                 5u8.hash(h);
                 f(h, &[*softness, *grow]);
+            }
+            MaskShape::Luminance { low, high, smooth } => {
+                6u8.hash(h);
+                f(h, &[*low, *high, *smooth]);
             }
         }
     }
@@ -1329,7 +1341,14 @@ pub struct DocumentState {
     /// Masks of this image (Masks tool); layers point to them.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub masks: Vec<Mask>,
+    /// Picked (flag, P / U) and star rating 0–5 (0.9.3, filmstrip filters).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub flag: bool,
+    #[serde(default, skip_serializing_if = "is_zero_u8")]
+    pub rating: u8,
 }
+
+fn is_zero_u8(v: &u8) -> bool { *v == 0 }
 
 #[derive(Deserialize)]
 struct DocumentStateWire {
@@ -1341,11 +1360,15 @@ struct DocumentStateWire {
     canvas: Option<CanvasSpec>,
     #[serde(default)]
     masks: Vec<Mask>,
+    #[serde(default)]
+    flag: bool,
+    #[serde(default)]
+    rating: u8,
 }
 
 impl From<DocumentStateWire> for DocumentState {
     fn from(w: DocumentStateWire) -> DocumentState {
-        let mut s = DocumentState { layers: w.layers, crop: w.crop, canvas: w.canvas, masks: w.masks };
+        let mut s = DocumentState { layers: w.layers, crop: w.crop, canvas: w.canvas, masks: w.masks, flag: w.flag, rating: w.rating.min(5) };
         s.adopt_masks();
         s
     }
