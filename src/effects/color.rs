@@ -55,15 +55,85 @@ fn lut_texture(lut: &LutData) -> T {
     t
 }
 
+/// LUT & Presets (0.9.2; id "lut" kept so old projects open): a `.cube` LUT or a Lightroom preset
+/// (rebuilt with EFFECTOR effects, see `lrpreset`), mixed by Amount.
 pub fn lut() -> Effect {
-    Effect::new("lut", "LUT (.cube)", Category::Adjust, |input, p, ctx| {
+    Effect::new("lut", "LUT & Presets", Category::Adjust, |input, p, ctx| {
+        let amount = p.fd("amount", 100.0) / 100.0;
+        if let Some(pr) = p.lr_preset("preset").filter(|x| !x.is_empty()) {
+            let mut cur = input.clone();
+            for n in crate::lrpreset::layers(&pr) {
+                if let Some(e) = crate::effects::effect(&n.effect_id) {
+                    let o = (e.apply)(&cur, &n.params, ctx);
+                    cur = if o.w != cur.w || o.h != cur.h { ctx.resize(&o, cur.width(), cur.height(), false) } else { o };
+                }
+            }
+            if amount >= 0.999 {
+                return cur;
+            }
+            return ctx.apply("k_blend", &[input, &cur], &[amount, BlendMode::Normal.shader_index()]);
+        }
         let Some(l) = p.lut("lut").filter(|l| !l.is_empty()) else { return input.clone() };
         let t = lut_texture(&l);
-        ctx.apply("k_lut3d", &[input, &t], &[p.fd("amount", 100.0) / 100.0])
+        ctx.apply("k_lut3d", &[input, &t], &[amount])
     })
     .symbol("cube")
-    .summary("Apply a .cube colour LUT. Drop .cube files on the layer or the canvas.")
-    .params(vec![ParamDef::lut("lut", "LUT"), s("amount", "Amount", 0.0, 100.0, 100.0).step(1.0).unit("%")])
+    .summary("Apply a .cube LUT or a Lightroom preset (.xmp / .lrtemplate). Drop the files on the layer or the canvas.")
+    .params(vec![ParamDef::lut("lut", "LUT"), ParamDef::lr_preset("preset", "Preset"), s("amount", "Amount", 0.0, 100.0, 100.0).step(1.0).unit("%")])
+}
+
+/// Camera calibration, Lightroom-style (0.9.2): moves and (de)saturates the red, green and blue
+/// primaries and tints the shadows green / magenta.
+pub fn calibration() -> Effect {
+    Effect::new("calibration", "Calibration", Category::Adjust, |input, p, ctx| {
+        let keys = ["shadowTint", "redHue", "redSat", "greenHue", "greenSat", "blueHue", "blueSat"];
+        if keys.iter().all(|k| p.f(k) == 0.0) {
+            return input.clone();
+        }
+        let m = calibration_matrix([p.n("redHue"), p.n("greenHue"), p.n("blueHue")], [p.n("redSat"), p.n("greenSat"), p.n("blueSat")]);
+        let mut u: Vec<f32> = m.iter().flatten().map(|v| *v as f32).collect();
+        u.push(p.f("shadowTint") / 100.0);
+        ctx.apply("k_calib", &[input], &u)
+    })
+    .symbol("camera.aperture")
+    .summary("Lightroom-style camera calibration: shift the hue and saturation of the red, green and blue primaries, and tint the shadows.")
+    .params(vec![
+        s("shadowTint", "Tint", -100.0, 100.0, 0.0).step(1.0).sec("Shadows").track(vec![hex("#2FBF5A"), hex("#9A9A9A"), hex("#E040C0")]),
+        s("redHue", "Hue", -100.0, 100.0, 0.0).step(1.0).sec("Red Primary").track(vec![hex("#E0306A"), hex("#E03A2F"), hex("#E08A2F")]),
+        s("redSat", "Saturation", -100.0, 100.0, 0.0).step(1.0).sec("Red Primary").track(vec![hex("#9A9A9A"), hex("#E03A2F")]),
+        s("greenHue", "Hue", -100.0, 100.0, 0.0).step(1.0).sec("Green Primary").track(vec![hex("#B8D040"), hex("#3FB34A"), hex("#2FB8A0")]),
+        s("greenSat", "Saturation", -100.0, 100.0, 0.0).step(1.0).sec("Green Primary").track(vec![hex("#9A9A9A"), hex("#3FB34A")]),
+        s("blueHue", "Hue", -100.0, 100.0, 0.0).step(1.0).sec("Blue Primary").track(vec![hex("#2FA8E0"), hex("#3A5BE0"), hex("#8A3AE0")]),
+        s("blueSat", "Saturation", -100.0, 100.0, 0.0).step(1.0).sec("Blue Primary").track(vec![hex("#9A9A9A"), hex("#3A5BE0")]),
+    ])
+}
+
+/// Linear-sRGB matrix (row-major) for the calibration sliders: each primary is turned around the
+/// grey axis (+ = towards the next primary: red→green→blue→red, up to ±30°) and its colourfulness
+/// scaled; rows are normalised so white stays white.
+pub fn calibration_matrix(hue: [f64; 3], sat: [f64; 3]) -> [[f64; 3]; 3] {
+    let mut cols = [[0.0f64; 3]; 3];
+    let axis = [1.0 / 3f64.sqrt(); 3];
+    for i in 0..3 {
+        let mut e = [0.0; 3];
+        e[i] = 1.0;
+        let c: [f64; 3] = std::array::from_fn(|k| e[k] - 1.0 / 3.0);
+        let th = (hue[i] / 100.0) * 30f64.to_radians();
+        // Rodrigues around the grey axis (c is perpendicular to it)
+        let cross = [axis[1] * c[2] - axis[2] * c[1], axis[2] * c[0] - axis[0] * c[2], axis[0] * c[1] - axis[1] * c[0]];
+        let k = 1.0 + sat[i] / 100.0 * 0.6;
+        for r in 0..3 {
+            cols[i][r] = 1.0 / 3.0 + k * (c[r] * th.cos() + cross[r] * th.sin());
+        }
+    }
+    let mut m = [[0.0; 3]; 3];
+    for r in 0..3 {
+        let sum: f64 = (0..3).map(|i| cols[i][r]).sum();
+        for i in 0..3 {
+            m[r][i] = cols[i][r] / sum.max(1e-6);
+        }
+    }
+    m
 }
 
 /// Parses an Adobe/Resolve `.cube` 3D LUT (with DOMAIN_MIN/MAX normalisation).
@@ -170,7 +240,6 @@ pub fn color_grade() -> Effect {
     .symbol("circle.lefthalf.filled")
     .summary("Color wheels for shadows, midtones, highlights and global, like Lightroom's Color Grading — or a two-colour Split Tone.")
     .params(params)
-    .depth_bias()
     .looks({
         let g = |pairs: &[(&str, f64)]| -> Vec<(String, ParamValue)> { pairs.iter().map(|(k, v)| (k.to_string(), ParamValue::Number(*v))).collect() };
         vec![

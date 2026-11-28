@@ -102,7 +102,6 @@ pub fn anamorphic() -> Effect {
         s("glow", "Wide Glow", 0.0, 100.0, 15.0).step(1.0).unit("%").sec("Glow"),
         s("core", "Hot Core", 0.0, 100.0, 0.0).step(1.0).unit("%").sec("Glow"),
     ])
-    .depth_bias()
     .looks(vec![
         look("blue", "Classic Blue Streak", vals![]),
         look("subtle", "Subtle Kiss", vals!["intensity" => 30.0, "length" => 30.0, "glow" => 6.0, "selectivity" => 55.0, "threshold" => 86.0]),
@@ -189,7 +188,6 @@ pub fn star() -> Effect {
         ParamDef::toggle("spectral", "Rainbow", false).sec("Color"),
         ParamDef::color("tint", "Tint", Rgba::WHITE).sec("Color"),
     ])
-    .depth_bias()
     .looks(vec![
         look("classic", "Classic Cross", vals![]),
         look("whisper", "Whisper", vals!["intensity" => 25.0, "length" => 6.0, "selectivity" => 70.0, "core" => 10.0]),
@@ -302,7 +300,6 @@ pub fn prism() -> Effect {
             s("intensity", "Amount", 0.0, 150.0, 70.0).step(1.0).unit("%").sec("Color & Mix"),
         ]
     })
-    .depth_bias()
     .looks(vec![
         look_g("side", "Rainbow Side", "Prism", vals![]),
         look_g("kaleido", "Edge Ghosts", "Prism", vals!["mode" => "ring", "coverage" => 45.0, "copies" => 3.0, "offset" => 60.0]),

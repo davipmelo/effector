@@ -140,3 +140,17 @@ pub fn apply_style(ctx: &egui::Context) {
         s.text_styles.insert(egui::TextStyle::Heading, semibold(16.0));
     });
 }
+
+/// Group colour labels (0.9.2), in the order the picker shows them.
+pub const GROUP_LABELS: [(&str, &str, Color32); 7] = [
+    ("red", "Red", Color32::from_rgb(235, 87, 87)),
+    ("orange", "Orange", Color32::from_rgb(242, 153, 74)),
+    ("yellow", "Yellow", Color32::from_rgb(242, 201, 76)),
+    ("green", "Green", Color32::from_rgb(88, 190, 110)),
+    ("blue", "Blue", Color32::from_rgb(86, 156, 245)),
+    ("purple", "Purple", Color32::from_rgb(170, 110, 235)),
+    ("gray", "Gray", Color32::from_rgb(150, 150, 150)),
+];
+
+/// Colour of a group label (None = no label).
+pub fn group_label_color(label: Option<&str>) -> Option<Color32> { label.and_then(|l| GROUP_LABELS.iter().find(|(id, _, _)| *id == l).map(|x| x.2)) }

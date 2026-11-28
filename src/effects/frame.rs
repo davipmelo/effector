@@ -117,7 +117,7 @@ pub fn frame() -> Effect {
     .symbol("photo.artframe")
     .summary("Cinema black bars (letterbox) in classic aspect ratios, Polaroid, a simple border, a rounded print or torn paper edges.")
     .params(vec![
-        ParamDef::choice("style", "Style", &[("letterbox", "Black Bars (Letterbox)"), ("polaroid", "Polaroid"), ("border", "Simple Border"), ("rounded", "Rounded Print"), ("torn", "Torn Paper")], "letterbox").sec("Frame"),
+        ParamDef::choice("style", "Style", &[("letterbox", "Black Bars (Letterbox)"), ("polaroid", "Polaroid"), ("border", "Simple Border"), ("rounded", "Rounded Print"), ("torn", "Torn Paper")], "border").sec("Frame"),
         ParamDef::choice_opts("ratio", "Aspect Ratio", FRAME_RATIOS.iter().map(|r| opt(r.0, r.1)).collect(), "2.39").sec("Frame").vis(when("style", "letterbox")),
         s("offset", "Reframe", -100.0, 100.0, 0.0).step(1.0).unit("%").sec("Frame").vis(when("style", "letterbox")),
         s("size", "Border Size", 30.0, 250.0, 100.0).step(1.0).unit("%").sec("Frame").vis(when_any("style", &["polaroid", "border", "rounded"])),
@@ -135,7 +135,7 @@ pub fn frame() -> Effect {
         s("tornAmount", "Tear Width", 0.0, 100.0, 45.0).step(1.0).unit("%").sec("Torn Edges").vis(when("style", "torn")),
         s("tornDetail", "Raggedness", 0.0, 100.0, 55.0).step(1.0).unit("%").sec("Torn Edges").vis(when("style", "torn")),
         s("tornScale", "Tear Scale", 20.0, 400.0, 100.0).step(1.0).unit("%").curve(1.5).sec("Torn Edges").vis(when("style", "torn")),
-        s("tornFiber", "White Fibers", 0.0, 100.0, 50.0).step(1.0).unit("%").sec("Torn Edges").vis(when("style", "torn")),
+        s("tornFiber", "White Fibers", 0.0, 300.0, 50.0).step(1.0).unit("%").curve(1.4).sec("Torn Edges").vis(when("style", "torn")),
         s("tornShadow", "Shadow", 0.0, 100.0, 40.0).step(1.0).unit("%").sec("Torn Edges").vis(when("style", "torn")),
         ParamDef::seed("tornSeed").sec("Torn Edges").vis(when("style", "torn")),
         ParamDef::toggle("tornTop", "Top", true).sec("Sides").vis(when("style", "torn")),

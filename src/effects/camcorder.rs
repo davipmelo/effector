@@ -311,7 +311,6 @@ pub fn camcorder() -> Effect {
             ParamDef::text("counterText", "Counter Text", "SP  0:12:34").sec("Camera Display").vis(when_on("counter")),
             ParamDef::seed("seed").sec("Camera"),
         ];
-        v.extend(depth_bias_params());
         v
     })
     .looks(camcorder_looks())

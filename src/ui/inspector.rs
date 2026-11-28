@@ -265,10 +265,100 @@ fn layer_inspector(ui: &mut Ui, app: &mut AppState, layer: &LayerNode) {
             }
             param_sections(ui, app, layer, effect);
         } else if layer.is_group {
-            egui::Frame::new().inner_margin(14).show(ui, |ui| {
-                ui.label(egui::RichText::new(trf("%d layers in this group", &[&layer.children.len()])).font(regular(11.5)).color(text_faint()));
-            });
+            group_panel(ui, app, layer);
         }
+    });
+}
+
+/// A selected group (0.9.2): colour label, its layers (show / hide, click to select) and actions.
+fn group_panel(ui: &mut Ui, app: &mut AppState, layer: &LayerNode) {
+    let gid = layer.id;
+    // colour
+    panel_section(ui, Id::new(("grp-color", gid)), "Color", None, None, |ui| {
+        ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().item_spacing = vec2(6.0, 6.0);
+            let mut choice: Option<Option<String>> = None;
+            let cur = layer.label.clone();
+            // "none" first
+            let (r, resp) = ui.allocate_exact_size(vec2(24.0, 24.0), Sense::click());
+            ui.painter().circle_stroke(r.center(), 9.0, Stroke::new(1.5, text_faint()));
+            ui.painter().line_segment([r.center() + vec2(-6.0, 6.0), r.center() + vec2(6.0, -6.0)], Stroke::new(1.5, text_faint()));
+            if cur.is_none() {
+                ui.painter().circle_stroke(r.center(), 11.5, Stroke::new(1.5, text()));
+            }
+            if resp.on_hover_text(tr("No Color")).clicked() {
+                choice = Some(None);
+            }
+            for (id, name, col) in GROUP_LABELS {
+                let (r, resp) = ui.allocate_exact_size(vec2(24.0, 24.0), Sense::click());
+                ui.painter().circle_filled(r.center(), 9.0, col);
+                if cur.as_deref() == Some(id) {
+                    ui.painter().circle_stroke(r.center(), 11.5, Stroke::new(1.5, text()));
+                } else if resp.hovered() {
+                    ui.painter().circle_stroke(r.center(), 11.5, Stroke::new(1.0, text_dim()));
+                }
+                if resp.on_hover_text(tr(name)).clicked() {
+                    choice = Some(Some(id.to_string()));
+                }
+            }
+            if let Some(c) = choice {
+                app.update_layer(gid, None, |n| n.label = c.clone());
+            }
+        });
+        ui.label(egui::RichText::new(tr("Colors the group's folder and the guide line next to its layers.")).font(regular(10.5)).color(text_faint()));
+    });
+    // layers
+    panel_section(ui, Id::new(("grp-layers", gid)), "Layers", None, None, |ui| {
+        if layer.children.is_empty() {
+            ui.label(egui::RichText::new(tr("This group is empty.")).font(regular(11.5)).color(text_faint()));
+        }
+        ui.spacing_mut().item_spacing.y = 1.0;
+        for c in &layer.children {
+            let w = ui.available_width();
+            let (r, resp) = ui.allocate_exact_size(vec2(w, 26.0), Sense::click());
+            if resp.hovered() {
+                ui.painter().rect_filled(r, CornerRadius::same(6), row_hover());
+            }
+            let sym = if c.is_group { "folder" } else { effects::effect(&c.effect_id).map(|e| e.symbol).unwrap_or("square") };
+            let icol = group_label_color(c.label.as_deref()).filter(|_| c.is_group).unwrap_or(text_dim());
+            paint_icon(ui, Rect::from_center_size(pos2(r.left() + 14.0, r.center().y), vec2(16.0, 16.0)), sym, 12.0, if c.enabled { icol } else { text_faint() });
+            let mut job = crate::ui::widgets::rich_job(&c.name, label_font(), if c.enabled { text() } else { text_faint() }, None);
+            job.wrap = egui::text::TextWrapping::truncate_at_width(r.width() - 60.0);
+            let g = ui.painter().layout_job(job);
+            ui.painter().galley(pos2(r.left() + 30.0, r.center().y - g.size().y / 2.0), g, text());
+            let eye_r = Rect::from_center_size(pos2(r.right() - 12.0, r.center().y), vec2(20.0, 22.0));
+            let eye = ui.interact(eye_r, Id::new(("grp-eye", c.id)), Sense::click());
+            paint_icon(ui, eye_r, if c.enabled { "eye" } else { "eye.slash" }, 12.0, if eye.hovered() { text() } else { text_dim() });
+            if eye.on_hover_text(tr("Show / Hide")).clicked() {
+                app.toggle_visibility(c.id);
+            } else if resp.on_hover_text(tr("Select this layer")).clicked() {
+                app.set_selected(Some(c.id));
+            }
+        }
+    });
+    // actions
+    panel_section(ui, Id::new(("grp-actions", gid)), "Actions", None, None, |ui| {
+        ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().item_spacing = vec2(6.0, 6.0);
+            if pill_icon_button(ui, if layer.expanded { "chevron.down" } else { "chevron.right" }, &tr(if layer.expanded { "Collapse" } else { "Expand" }), false).clicked() {
+                app.update_layer_silently(gid, |n| n.expanded = !n.expanded);
+            }
+            if pill_icon_button(ui, "square.stack.3d.up", &tr("Ungroup"), false).clicked() {
+                app.set_selected(Some(gid));
+                app.ungroup_selected();
+            }
+            if pill_icon_button(ui, "plus.square.on.square", &tr("Duplicate"), false).clicked() {
+                app.set_selected(Some(gid));
+                app.duplicate_selected();
+            }
+            if pill_icon_button(ui, "square.and.arrow.down", &tr("Save as Preset…"), false).clicked() {
+                app.dialog = Some(Dialog::Prompt { title: tr("Save as Preset"), label: tr("Name"), text: layer.name.clone(), kind: PromptKind::SaveLayersPreset(layer.children.clone()) });
+            }
+            if pill_icon_button(ui, "trash", &tr("Delete"), false).clicked() {
+                app.set_selected(Some(gid));
+                app.delete_selected();
+            }
+        });
     });
 }
 
@@ -427,7 +517,8 @@ fn param_control(ui: &mut Ui, app: &mut AppState, layer: &LayerNode, def: &Param
                 app.set_param(lid, &def.key, ParamValue::Text(t), true);
             }
         }
-        ParamKind::Lut => lut_control(ui, app, lid, &def.key, p.lut(&def.key)),
+        ParamKind::Lut => look_control(ui, app, layer),
+        ParamKind::LrPreset => {}
         ParamKind::Image(_) => super::image_picker::image_control(ui, app, layer, &def.key, p.image(&def.key)),
         ParamKind::Wheel(prefix) => {
             let size = ui.available_width().min(190.0);
@@ -1109,70 +1200,109 @@ pub fn add_luts(paths: &[std::path::PathBuf]) -> Option<LutData> {
     last
 }
 
-fn lut_control(ui: &mut Ui, app: &mut AppState, lid: Uuid, key: &str, lut: Option<LutData>) {
-    let names = lut_names();
+/// LUT & Presets control (0.9.2): one list with the LUT library (.cube) and the Lightroom preset
+/// library (.xmp / .lrtemplate), a Load button, drop target, and "Convert to Editable Layers" for
+/// a preset.
+fn look_control(ui: &mut Ui, app: &mut AppState, layer: &LayerNode) {
+    let lid = layer.id;
+    let lut = layer.params.lut("lut").filter(|l| !l.is_empty());
+    let preset = layer.params.lr_preset("preset").filter(|p| !p.is_empty());
+    let luts = lut_names();
+    let presets = crate::lrpreset::library();
     let frame = egui::Frame::new().inner_margin(8).stroke(Stroke::new(1.0, separator())).corner_radius(CornerRadius::same(8));
     let hovering_files = ui.ctx().input(|i| !i.raw.hovered_files.is_empty());
     let resp = frame.show(ui, |ui| {
+        ui.spacing_mut().item_spacing.y = 6.0;
         ui.horizontal(|ui| {
-            ui.label(egui::RichText::new(icon_text("cube")).font(icon_font(13.0)).color(if hovering_files { accent_text() } else { text_dim() }));
-            if names.is_empty() && lut.is_none() {
-                ui.label(egui::RichText::new(tr("No LUT loaded")).font(label_font()).color(text_faint()));
+            let symbol = if preset.is_some() { "wand.and.stars" } else { "cube" };
+            ui.label(egui::RichText::new(icon_text(symbol)).font(icon_font(13.0)).color(if hovering_files { accent_text() } else { text_dim() }));
+            let mut items: Vec<PickerItem> = vec![];
+            for (n, _) in &presets {
+                items.push(PickerItem::new(&format!("xmp:{n}"), n, Some(tr("Lightroom Presets"))));
+            }
+            for n in &luts {
+                items.push(PickerItem::new(&format!("lut:{n}"), n, Some(tr("LUTs"))));
+            }
+            let current = match (&preset, &lut) {
+                (Some(p), _) => presets.iter().find(|(n, _)| *n == p.name).map(|(n, _)| format!("xmp:{n}")).unwrap_or_default(),
+                (None, Some(l)) => format!("lut:{}", l.name),
+                _ => String::new(),
+            };
+            let title = preset.as_ref().map(|p| p.name.clone()).or_else(|| lut.as_ref().map(|l| l.name.clone())).unwrap_or_else(|| tr("Choose a LUT or preset"));
+            let mut actions = vec![
+                PickerAction { label: tr("Load…"), symbol: "folder", destructive: false },
+                PickerAction { label: tr("Show LUT Folder"), symbol: "folder.badge.gearshape", destructive: false },
+                PickerAction { label: tr("Show Presets Folder"), symbol: "folder.badge.gearshape", destructive: false },
+            ];
+            if !current.is_empty() {
+                actions.push(PickerAction { label: tr("Remove from Library"), symbol: "trash", destructive: true });
+            }
+            if items.is_empty() && preset.is_none() && lut.is_none() {
+                ui.label(egui::RichText::new(tr("Nothing loaded yet")).font(label_font()).color(text_faint()));
             } else {
-                let items: Vec<PickerItem> = names.iter().map(|n| PickerItem::new(n, n, None)).collect();
-                let mut actions = vec![
-                    PickerAction { label: tr("Load .cube…"), symbol: "folder", destructive: false },
-                    PickerAction { label: tr("Show LUT Folder"), symbol: "folder.badge.gearshape", destructive: false },
-                ];
-                let in_lib = lut.as_ref().map(|l| names.contains(&l.name)).unwrap_or(false);
-                if lut.is_some() && !in_lib {
-                    actions.push(PickerAction { label: tr("Save to Library"), symbol: "square.and.arrow.down", destructive: false });
-                }
-                if in_lib {
-                    actions.push(PickerAction { label: tr("Remove from Library"), symbol: "trash", destructive: true });
-                }
-                let title = lut.as_ref().map(|l| l.name.clone()).unwrap_or_else(|| tr("Choose a LUT"));
-                let r = picker_field(ui, "lut", &items, &lut.as_ref().map(|l| l.name.clone()).unwrap_or_default(), Some(&title), &actions, false);
+                let r = picker_field(ui, "lut", &items, &current, Some(&title), &actions, true);
                 if r.opened {
                     app.begin_browse();
                 }
-                if let Some(n) = r.selected {
-                    if let Some(l) = load_lut(&n) {
-                        app.set_param(lid, key, ParamValue::Lut(l), false);
+                if let Some(id) = r.selected {
+                    if let Some(n) = id.strip_prefix("lut:") {
+                        if let Some(l) = load_lut(n) {
+                            set_look(app, lid, Some(ParamValue::Lut(l)));
+                        }
+                    } else if let Some(n) = id.strip_prefix("xmp:") {
+                        if let Some((_, path)) = presets.iter().find(|(x, _)| x == n) {
+                            match crate::lrpreset::read_file(path) {
+                                Ok(p) => set_look(app, lid, Some(ParamValue::Preset(p))),
+                                Err(e) => app.flash(&e),
+                            }
+                        }
                     }
                 }
                 if r.closed {
                     app.end_browse();
                 }
                 match r.action.map(|i| actions[i].label.clone()) {
-                    Some(a) if a == tr("Load .cube…") => load_cube_dialog(app, lid, key),
+                    Some(a) if a == tr("Load…") => load_look_dialog(app, lid),
                     Some(a) if a == tr("Show LUT Folder") => {
                         let _ = open::that(lut_dir());
                     }
-                    Some(a) if a == tr("Save to Library") => {
-                        if let Some(l) = &lut {
-                            let _ = std::fs::write(lut_dir().join(format!("{}.cube", l.name)), crate::effects::color::cube_text(l));
-                        }
+                    Some(a) if a == tr("Show Presets Folder") => {
+                        let _ = open::that(crate::lrpreset::library_dir());
                     }
                     Some(a) if a == tr("Remove from Library") => {
-                        if let Some(l) = &lut {
-                            let _ = std::fs::remove_file(lut_dir().join(format!("{}.cube", l.name)));
+                        if let Some(n) = current.strip_prefix("lut:") {
+                            let _ = std::fs::remove_file(lut_dir().join(format!("{n}.cube")));
+                        } else if let Some(n) = current.strip_prefix("xmp:") {
+                            if let Some((_, path)) = presets.iter().find(|(x, _)| x == n) {
+                                let _ = std::fs::remove_file(path);
+                            }
                         }
                     }
                     _ => {}
                 }
             }
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if pill_button(ui, &tr("Load .cube…"), false).on_hover_text(tr("Load .cube files (they are saved to your LUT library)")).clicked() {
-                    load_cube_dialog(app, lid, key);
-                }
-            });
         });
-        ui.label(
-            egui::RichText::new(if hovering_files { tr("Drop to load and save the LUT") } else { tr("Drop .cube files here · loaded LUTs are saved to your library") })
-                .font(regular(10.5))
-                .color(if hovering_files { accent_text() } else { text_faint() }),
-        );
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = 6.0;
+            if pill_icon_button(ui, "folder", &tr("Load…"), false).on_hover_text(tr("Load .cube LUTs or Lightroom presets (.xmp / .lrtemplate); they are saved to your library")).clicked() {
+                load_look_dialog(app, lid);
+            }
+            if preset.is_some()
+                && pill_icon_button(ui, "square.3.layers.3d", &tr("Convert to Layers"), false)
+                    .on_hover_text(tr("Replace this layer with a group of editable layers (Basic, Curves, HSL, Color Grading…) that rebuild the preset"))
+                    .clicked()
+            {
+                app.convert_preset_layer(lid);
+            }
+        });
+        let hint = if hovering_files {
+            tr("Drop to load and save to your library")
+        } else if preset.is_some() {
+            tr("Lightroom preset · profiles, masks, lens corrections and sharpening are not applied")
+        } else {
+            tr("Drop .cube, .xmp or .lrtemplate files here · they are saved to your library")
+        };
+        ui.label(egui::RichText::new(hint).font(regular(10.5)).color(if hovering_files { accent_text() } else { text_faint() }));
     });
     // files dropped on this control
     let rect = resp.response.rect;
@@ -1181,20 +1311,41 @@ fn lut_control(ui: &mut Ui, app: &mut AppState, lid: Uuid, key: &str, lut: Optio
         if over { i.raw.dropped_files.iter().map(|f| f.path().to_path_buf()).collect() } else { vec![] }
     });
     if !dropped.is_empty() {
-        match add_luts(&dropped) {
-            Some(l) => app.set_param(lid, key, ParamValue::Lut(l), false),
-            None => app.flash(&tr("Invalid .cube file")),
-        }
+        load_looks(app, lid, &dropped);
         ui.ctx().input_mut(|i| i.raw.dropped_files.clear());
     }
 }
 
-fn load_cube_dialog(app: &mut AppState, lid: Uuid, key: &str) {
-    if let Some(files) = rfd::FileDialog::new().add_filter("LUT", &["cube"]).pick_files() {
-        match add_luts(&files) {
-            Some(l) => app.set_param(lid, key, ParamValue::Lut(l), false),
-            None => app.alert(&tr("Could not read LUT"), &tr("Invalid .cube file")),
+/// Sets the layer's LUT or preset (the other one is cleared); None clears both.
+fn set_look(app: &mut AppState, lid: Uuid, v: Option<ParamValue>) {
+    app.update_layer(lid, None, |n| {
+        n.params.values.remove("lut");
+        n.params.values.remove("preset");
+        match &v {
+            Some(ParamValue::Lut(l)) => n.params.set("lut", ParamValue::Lut(l.clone())),
+            Some(ParamValue::Preset(p)) => n.params.set("preset", ParamValue::Preset(p.clone())),
+            _ => {}
         }
+    });
+}
+
+/// Loads .cube / preset files into the libraries and puts the last one on the layer.
+fn load_looks(app: &mut AppState, lid: Uuid, files: &[std::path::PathBuf]) {
+    let (presets, cubes): (Vec<std::path::PathBuf>, Vec<std::path::PathBuf>) = files.iter().cloned().partition(|p| crate::lrpreset::is_preset_path(p));
+    let lut = add_luts(&cubes);
+    let preset = crate::lrpreset::add_to_library(&presets);
+    // the last file wins
+    let last_is_preset = files.last().map(|p| crate::lrpreset::is_preset_path(p)).unwrap_or(false);
+    match (last_is_preset, preset, lut) {
+        (true, Some(p), _) | (false, Some(p), None) => set_look(app, lid, Some(ParamValue::Preset(p))),
+        (_, _, Some(l)) => set_look(app, lid, Some(ParamValue::Lut(l))),
+        _ => app.alert(&tr("Could not read the file"), &tr("Use a .cube LUT or a Lightroom preset (.xmp / .lrtemplate).")),
+    }
+}
+
+fn load_look_dialog(app: &mut AppState, lid: Uuid) {
+    if let Some(files) = rfd::FileDialog::new().add_filter(&tr("LUTs and Lightroom presets"), &["cube", "xmp", "lrtemplate"]).pick_files() {
+        load_looks(app, lid, &files);
     }
 }
 

@@ -50,6 +50,8 @@ fn paint_image(ui: &Ui, tex: egui::TextureId, rect: Rect, clip: Rect, checker: e
 pub fn canvas(ui: &mut Ui, app: &mut AppState, tex: &CanvasTextures) {
     let rect = ui.available_rect_before_wrap();
     let resp = ui.allocate_rect(rect, Sense::click_and_drag());
+    // the magnifier / hand bitmaps stay set between frames: drop them unless set again below
+    super::cursors::clear(ui.ctx());
     let bg = if app.presenting { Color32::BLACK } else { backdrop_color() };
     ui.painter().rect_filled(rect, CornerRadius::ZERO, bg);
     // viewport bookkeeping (in points)
@@ -106,18 +108,41 @@ pub fn canvas(ui: &mut Ui, app: &mut AppState, tex: &CanvasTextures) {
         if !app.presenting {
             backdrop_menu(ui, &resp, img_rect);
         }
-        // interaction: pan / zoom. The image can only be dragged along an axis where it is larger
-        // than the view (Lightroom-style): at "fit" or any smaller zoom, dragging does nothing.
+        // interaction (0.9.2, Photoshop-style): the pointer is a magnifier over the image —
+        // drag right / up zooms in and left / down zooms out around the point where the drag
+        // started (scrubby zoom), a click zooms in a step, ⌥ / Alt + click zooms out. Holding Space
+        // turns it into a hand that drags the image around (middle-drag pans too). Z still
+        // switches between fit and 100 %. In the Masks tool the pointer belongs to the masks.
         let pannable = (size.x > vs.x + 0.5, size.y > vs.y + 0.5);
         let can_pan = pannable.0 || pannable.1;
-        if resp.double_clicked() {
-            app.set_zoom(None);
-        } else if can_pan && ((resp.dragged_by(egui::PointerButton::Primary) && !mask_busy) || resp.dragged_by(egui::PointerButton::Middle)) {
-            let p = app.pan() + resp.drag_delta();
-            app.set_pan(p);
-            ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
-        } else if can_pan && resp.hovered() && !mask_busy && ui.rect_contains_pointer(img_rect) {
-            ui.ctx().set_cursor_icon(egui::CursorIcon::Grab);
+        let space = !ui.ctx().egui_wants_keyboard_input() && ui.input(|i| i.key_down(egui::Key::Space));
+        let alt = ui.input(|i| i.modifiers.alt);
+        let zoom_tool = app.tool != crate::app::Tool::Masks && !mask_busy;
+        let over_image = ui.rect_contains_pointer(img_rect);
+        let free_cursor = ui.ctx().output(|o| o.cursor_icon == egui::CursorIcon::Default);
+        if (space && resp.dragged_by(egui::PointerButton::Primary)) || resp.dragged_by(egui::PointerButton::Middle) {
+            if can_pan {
+                let p = app.pan() + resp.drag_delta();
+                app.set_pan(p);
+            }
+            super::cursors::set(ui.ctx(), super::cursors::Cursor::HandClosed);
+        } else if space && resp.hovered() {
+            super::cursors::set(ui.ctx(), super::cursors::Cursor::Hand);
+        } else if zoom_tool && resp.dragged_by(egui::PointerButton::Primary) {
+            let d = resp.drag_delta();
+            let f = ((d.x - d.y) as f64 * 0.01).exp();
+            if let Some(anchor) = ui.input(|i| i.pointer.press_origin()) {
+                if f != 1.0 {
+                    zoom_at(app, rect, f, anchor);
+                }
+            }
+            super::cursors::set(ui.ctx(), if d.x - d.y < 0.0 { super::cursors::Cursor::ZoomOut } else { super::cursors::Cursor::ZoomIn });
+        } else if zoom_tool && resp.clicked() && over_image {
+            if let Some(p) = resp.interact_pointer_pos() {
+                zoom_at(app, rect, if alt { 0.5 } else { 2.0 }, p);
+            }
+        } else if zoom_tool && resp.hovered() && over_image && free_cursor {
+            super::cursors::set(ui.ctx(), if alt { super::cursors::Cursor::ZoomOut } else { super::cursors::Cursor::ZoomIn });
         }
         if resp.hovered() {
             let (scroll, zoom_delta, cmd, mouse) = ui.input(|i| (i.smooth_scroll_delta, i.zoom_delta(), i.modifiers.command, i.pointer.hover_pos()));

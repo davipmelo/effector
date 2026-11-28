@@ -85,7 +85,7 @@
   `mask=<tipo>` nas specs do `--render-test`, passos `mask:` e `draw:` no script de screenshot.
 - **CI:** `.github/workflows/ci.yml` compila e roda o lint no Windows e no Mac a cada push na `main`.
 - **Traduções 0.8:** `src/l10n_pt_080.rs` (sobrepõe `PT`); 0.8.1 em `src/l10n_pt_081.rs`; 0.8.2 em `src/l10n_pt_082.rs`;
-  0.9.0 em `src/l10n_pt_090.rs`; 0.9.1 em `src/l10n_pt_091.rs`.
+  0.9.0 em `src/l10n_pt_090.rs`; 0.9.1 em `src/l10n_pt_091.rs`; 0.9.2 em `src/l10n_pt_092.rs`.
   Cuidado com chaves curtas ("Add", "Custom Text"…): uma tabela nova sobrepõe a tradução antiga em todo o app.
 - **Histograma (0.8.1):** `src/histogram.rs` mede a saída na thread de render (cópia de ≤640 px, só com o painel aberto);
   `ui/histogram.rs` desenha. **J** = `Action::ShowClipping` (cópia de exibição via `k_clipview`), ⇧⌘H abre/fecha.
@@ -137,3 +137,24 @@ A versão Swift original (só macOS) foi arquivada depois que a versão Rust foi
 Ela não está mais na `main`: fica na branch `swift-legacy` e na tag `swift-final`
 (`git checkout swift-final` para consultar). `tools/` guarda os scripts usados na conversão Swift → Rust;
 eles leem `Sources/`, então só funcionam a partir desse checkout antigo.
+- **Presets do Lightroom (0.9.2):** `src/lrpreset.rs` lê `.xmp` (atributos e elementos `crs:` da descrição principal; as
+  máscaras locais ficam de fora) e `.lrtemplate` (tabela Lua), guarda em `Lightroom Presets/` e refaz o preset com efeitos
+  do app (`lrpreset::layers`, na ordem do Lightroom). O efeito `lut` (agora "LUT & Presets") roda esses layers quando tem
+  `preset` (`ParamValue::Preset`). Escalas medidas: contraste ×0,45 (+) / ×0,6 (−), realces/sombras ×0,7,
+  brancos/pretos ×0,5, saturação do HSL ×0,6. `--render-test` aceita `xmp=`, `xmplayers=` e `xmpsteps=`.
+- **Calibração (0.9.2):** `color::calibration` + `k_calib` (matriz 3×3 em sRGB linear, linhas normalizadas para o branco
+  continuar branco, e tom das sombras).
+- **RAW (0.9.2):** `src/raw.rs` usa o rawler só para preto/branco, demosaico e recortes; o app faz o balanço de branco
+  (canais cortados em 1 → altas luzes neutras), a matriz da câmera, a curva de tons (`KNOTS`, ajustada com o JPEG de uma
+  Canon R6 II, aplicada no máximo/mínimo dos canais como o RGBTone do DNG) e o sRGB.
+- **"Onde" removido (0.9.2):** `depthBias` / `depthBiasAmount` saíram dos efeitos; `model::where_to_mask` (em `adopt_masks`)
+  troca por uma máscara de Assunto / Fundo (interseção com a máscara que o layer já tinha).
+- **Ctrl+V (0.9.2):** `eframe` com `clipboard`; `raw_input_hook` lê Ctrl+V do Windows (`GetAsyncKeyState`) quando o egui não
+  gera Paste/PasteImage (arquivos copiados no Explorer).
+- **Script de screenshot (0.9.2):** passos `xmp:<arquivo>`, `xmpconvert`, `resetmenu`, `texlist`.
+- **Teclado (0.9.2):** atalhos sem modificador só são bloqueados por um widget focado quando a tecla é dele (setas,
+  W/S, Espaço, Enter: `focus_eats` em `ui/mod.rs`). Os painéis Efeitos / Presets só tratam Esc (e Enter na busca).
+- **Zoom (0.9.2):** `canvas_view::canvas`: lupa (scrubby zoom com `press_origin` como âncora, clique ×2, Alt+clique ÷2),
+  Espaço ou botão do meio para arrastar. Desligado na ferramenta de Máscaras.
+- **Grupos (0.9.2):** `LayerNode::label` (cor), `theme::GROUP_LABELS`, linhas-guia em `layers::layers_panel`, painel
+  `inspector::group_panel`. Passos de screenshot `group` e `label:<cor>`.

@@ -141,7 +141,7 @@ impl Renderer {
                         o
                     }
                 };
-                if self.use_cache && (node.resolved_mask.is_some() || node.params.choice_or("depthBias", "off") != "off") {
+                if self.use_cache && node.resolved_mask.is_some() {
                     new_cache.insert(fx_key, out.clone());
                 }
             } else {
@@ -164,31 +164,10 @@ impl Renderer {
     }
 }
 
-/// Mask of a layer: its document mask (`resolved_mask`) × the effect's "Where" weighting
-/// (subject / background), if any.
+/// Mask of a layer: its document mask (`resolved_mask`), if any.
 fn layer_mask(node: &LayerNode, ctx: &mut Ctx) -> Option<T> {
-    let rm = node.resolved_mask.as_ref().filter(|r| r.mask.is_active());
-    let bias = if node.is_group { "off".to_string() } else { node.params.choice_or("depthBias", "off") };
-    let dir = match bias.as_str() {
-        "near" => 1.0,
-        "far" => -1.0,
-        _ => 0.0,
-    };
-    if rm.is_none() && dir == 0.0 {
-        return None;
-    }
-    let mut m = rm.and_then(|r| mask_texture(&r.mask, r.invert, ctx));
-    if dir != 0.0 {
-        if let Some(d) = ctx.subject() {
-            let amount = (node.params.num("depthBiasAmount", 80.0) / 100.0) as f32;
-            let b = ctx.apply("k_depthmask", &[&d], &[0.0, 0.0, 0.0, 0.0, 0.0, dir, amount]);
-            m = Some(match m {
-                Some(x) => ctx.apply("k_maskop", &[&x, &b], &[MaskMode::Intersect.shader_index()]),
-                None => b,
-            });
-        }
-    }
-    m
+    let rm = node.resolved_mask.as_ref().filter(|r| r.mask.is_active())?;
+    mask_texture(&rm.mask, rm.invert, ctx)
 }
 
 /// Renders one mask part (1 = selected) at the render size. None when it needs the subject

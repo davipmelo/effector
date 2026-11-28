@@ -246,6 +246,8 @@ pub enum ParamValue {
     Text(String),
     Lut(LutData),
     Image(ImageRef),
+    /// A Lightroom / Camera Raw preset (LUT & Presets effect, 0.9.2).
+    Preset(crate::lrpreset::LrPreset),
 }
 
 /// Swift encodes `case number(Double)` as `{"number":{"_0":1.5}}`.
@@ -262,6 +264,7 @@ enum ParamValueRepr {
     Text { #[serde(rename = "_0")] v: String },
     Lut { #[serde(rename = "_0")] v: LutData },
     Image { #[serde(rename = "_0")] v: ImageRef },
+    Preset { #[serde(rename = "_0")] v: crate::lrpreset::LrPreset },
 }
 
 impl Serialize for ParamValue {
@@ -277,6 +280,7 @@ impl Serialize for ParamValue {
             ParamValue::Text(v) => ParamValueRepr::Text { v },
             ParamValue::Lut(v) => ParamValueRepr::Lut { v },
             ParamValue::Image(v) => ParamValueRepr::Image { v },
+            ParamValue::Preset(v) => ParamValueRepr::Preset { v },
         };
         r.serialize(s)
     }
@@ -295,6 +299,7 @@ impl<'de> Deserialize<'de> for ParamValue {
             ParamValueRepr::Text { v } => ParamValue::Text(v),
             ParamValueRepr::Lut { v } => ParamValue::Lut(v),
             ParamValueRepr::Image { v } => ParamValue::Image(v),
+            ParamValueRepr::Preset { v } => ParamValue::Preset(v),
         })
     }
 }
@@ -332,6 +337,7 @@ impl ParamValue {
                 i.id.hash(h);
                 crate::textures::is_available(i).hash(h);
             }
+            ParamValue::Preset(p) => p.hash_into(h),
         }
     }
 }
@@ -385,6 +391,9 @@ impl Params {
     pub fn lut(&self, k: &str) -> Option<LutData> {
         if let Some(ParamValue::Lut(v)) = self.values.get(k) { Some(v.clone()) } else { None }
     }
+    pub fn lr_preset(&self, k: &str) -> Option<crate::lrpreset::LrPreset> {
+        if let Some(ParamValue::Preset(v)) = self.values.get(k) { Some(v.clone()) } else { None }
+    }
     pub fn image(&self, k: &str) -> Option<ImageRef> {
         if let Some(ParamValue::Image(v)) = self.values.get(k) { Some(v.clone()) } else { None }
     }
@@ -423,6 +432,8 @@ pub enum ParamKind {
     Palette(PaletteSpec),
     Text(String),
     Lut,
+    /// A Lightroom preset; edited by the LUT control (`Lut`), never drawn on its own.
+    LrPreset,
     /// An image (built-in texture or the user's own file); the value is the default.
     Image(ImageRef),
     Seed,
@@ -459,7 +470,7 @@ impl ParamDef {
             ParamKind::Palette(d) => ParamValue::Palette(d.clone()),
             ParamKind::Text(d) => ParamValue::Text(d.clone()),
             ParamKind::Image(d) => ParamValue::Image(d.clone()),
-            ParamKind::Lut | ParamKind::Wheel(_) | ParamKind::WheelRow(_) => return None,
+            ParamKind::Lut | ParamKind::LrPreset | ParamKind::Wheel(_) | ParamKind::WheelRow(_) => return None,
             ParamKind::Seed => ParamValue::Number(1.0),
         })
     }
@@ -488,6 +499,7 @@ impl ParamDef {
     pub fn palette(key: &str, label: &str, def: PaletteSpec) -> ParamDef { Self::base(key, label, ParamKind::Palette(def)) }
     pub fn text(key: &str, label: &str, def: &str) -> ParamDef { Self::base(key, label, ParamKind::Text(def.into())) }
     pub fn lut(key: &str, label: &str) -> ParamDef { Self::base(key, label, ParamKind::Lut) }
+    pub fn lr_preset(key: &str, label: &str) -> ParamDef { Self::base(key, label, ParamKind::LrPreset) }
     pub fn image(key: &str, label: &str, def: ImageRef) -> ParamDef { Self::base(key, label, ParamKind::Image(def)) }
     /// On/off switch for a whole section, drawn in the section header.
     pub fn section_switch(key: &str, section: &str, def: bool) -> ParamDef {
@@ -657,6 +669,10 @@ pub struct LayerNode {
     /// Render-time only: the mask looked up in the document (`resolve_masks`).
     #[serde(skip)]
     pub resolved_mask: Option<ResolvedMask>,
+    /// Colour label of a group (0.9.2): "red", "orange", "yellow", "green", "blue", "purple",
+    /// "gray"; paints its guide line in the layers list.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub label: Option<String>,
 }
 
 
@@ -690,6 +706,8 @@ struct LayerNodeWire {
     pub mask: Option<MaskRef>,
     #[serde(default)]
     pub embedded_mask: Option<Mask>,
+    #[serde(default)]
+    pub label: Option<String>,
 }
 
 impl From<LayerNodeWire> for LayerNode {
@@ -709,6 +727,7 @@ impl From<LayerNodeWire> for LayerNode {
             mask: w.mask,
             embedded_mask: w.embedded_mask,
             resolved_mask: None,
+            label: w.label,
         };
         if n.effect_id == "splittone" {
             n.effect_id = "colorgrade".into();
@@ -1015,6 +1034,7 @@ impl LayerNode {
             mask: None,
             embedded_mask: None,
             resolved_mask: None,
+            label: None,
         }
     }
 
@@ -1034,6 +1054,7 @@ impl LayerNode {
             mask: None,
             embedded_mask: None,
             resolved_mask: None,
+            label: None,
         }
     }
 
@@ -1395,6 +1416,7 @@ impl DocumentState {
             nodes.iter().any(|n| {
                 n.embedded_mask.is_some()
                     || n.depth_mask.is_some()
+                    || n.params.values.contains_key("depthBias")
                     || n.mask.map(|r| !masks.iter().any(|m| m.id == r.id)).unwrap_or(false)
                     || needs(&n.children, masks)
             })
@@ -1420,6 +1442,7 @@ impl DocumentState {
                 }
                 n.embedded_mask = None;
                 n.depth_mask = None;
+                where_to_mask(n, s);
                 walk(&mut n.children, s);
             }
         }
@@ -1592,3 +1615,60 @@ pub fn strip_removed(nodes: &mut Vec<LayerNode>) -> bool {
 
 /// Names of removed effects dropped since the last call (for a one-time notice).
 pub fn take_removed_notice() -> Vec<&'static str> { std::mem::take(&mut *removed_seen().lock().unwrap_or_else(|e| e.into_inner())) }
+
+/// The per-effect "Where" setting (Subject / Background, removed in 0.9.2) becomes a Subject or
+/// Background mask; when the layer already had a mask, the new one is that mask ∩ subject /
+/// background. The old "Amount" (how much of the effect stayed on the other side) has no mask
+/// equivalent and is dropped.
+fn where_to_mask(n: &mut LayerNode, s: &mut DocumentState) {
+    let bias = n.params.choice_or("depthBias", "off");
+    n.params.values.remove("depthBias");
+    n.params.values.remove("depthBiasAmount");
+    if n.is_group {
+        return;
+    }
+    let shape = match bias.as_str() {
+        "near" => MaskShape::subject_default(),
+        "far" => MaskShape::background_default(),
+        _ => return,
+    };
+    let label = crate::l10n::tr(shape.kind_label());
+    let existing = n.mask.and_then(|r| s.mask(r.id).cloned().map(|m| (m, r.invert)));
+    let m = match existing {
+        // an inverted link can't be combined part by part: keep it as it was
+        Some((_, true)) => return,
+        Some((mut m, false)) => {
+            m.id = Uuid::nil();
+            m.name = format!("{} ∩ {}", m.name, label);
+            m.parts.push(MaskPart::new(shape, MaskMode::Intersect));
+            m
+        }
+        None => Mask { id: Uuid::nil(), name: label, parts: vec![MaskPart::new(shape, MaskMode::Add)] },
+    };
+    let id = s.intern_mask(m);
+    n.mask = Some(MaskRef { id, invert: false });
+}
+
+#[cfg(test)]
+mod where_tests {
+    use super::*;
+
+    #[test]
+    fn old_where_setting_becomes_a_mask() {
+        let mut p = Params::default();
+        p.set("depthBias", ParamValue::Choice("far".into()));
+        p.set("depthBiasAmount", ParamValue::Number(80.0));
+        let mut s = DocumentState { layers: vec![LayerNode::effect("grain", None, Some(p))], ..Default::default() };
+        s.adopt_masks();
+        let n = &s.layers[0];
+        assert!(!n.params.values.contains_key("depthBias") && !n.params.values.contains_key("depthBiasAmount"));
+        let m = s.mask(n.mask.expect("mask").id).expect("document mask");
+        assert!(matches!(m.parts[0].shape, MaskShape::Background { .. }));
+        // "everywhere" just loses the setting
+        let mut p = Params::default();
+        p.set("depthBias", ParamValue::Choice("off".into()));
+        let mut s = DocumentState { layers: vec![LayerNode::effect("grain", None, Some(p))], ..Default::default() };
+        s.adopt_masks();
+        assert!(s.layers[0].mask.is_none() && s.masks.is_empty());
+    }
+}

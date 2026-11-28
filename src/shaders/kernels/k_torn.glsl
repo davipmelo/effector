@@ -43,7 +43,10 @@ void main() {
     // the white core of the paper shows along the tear, wider here and there
     float wf = u[16] * (0.3 + 0.95 * vnoise(vec2(t / max(u[15] * 0.14, 1.0), k * 11.0 + 60.0), u[19] + 5.0));
     // loose fibres sticking out of the torn edge
-    float hair = (vnoise(p / (unit * 0.7), u[19] + 11.0) - 0.5) * u[16] * 0.7 + (hash13(vec3(floor(p / max(unit * 0.5, 0.5)), u[19])) - 0.5) * u[16] * 0.25;
+    // past 100 % (0.9.2 goes to 300 %) the fibres also get longer and wilder, not just wider
+    float fx = clamp(u[16] / (unit * 0.89) - 1.0, 0.0, 2.0);
+    float hair = (vnoise(p / (unit * 0.7 * (1.0 + 0.6 * fx)), u[19] + 11.0) - 0.5) * u[16] * 0.7 * (1.0 + 0.35 * fx)
+        + (hash13(vec3(floor(p / max(unit * 0.5, 0.5)), u[19])) - 0.5) * u[16] * 0.25;
     vec3 core = vec3(0.965, 0.955, 0.93) * (0.93 + 0.07 * vnoise(p / (unit * 1.3), u[19] + 2.0));
     // what lies outside the tear: colour or paper texture, with a little grain
     vec3 fill = vec3(u[2], u[3], u[4]);

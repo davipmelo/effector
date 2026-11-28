@@ -9,6 +9,7 @@ pub mod filmstrip;
 pub mod histogram;
 pub mod icons;
 pub mod image_picker;
+pub mod cursors;
 pub mod inspector;
 pub mod layers;
 pub mod mask_canvas;
@@ -87,6 +88,8 @@ pub struct EffectorUi {
     /// Tab presses taken out of egui's input before it uses them to move keyboard focus
     /// (Tab toggles the panels, Lightroom-style). Handled in `handle_keys`.
     tab_presses: Vec<egui::Modifiers>,
+    /// ⌘/Ctrl+V seen by the OS-level fallback (see `raw_input_hook`), edge-detected.
+    paste_key_down: bool,
 }
 
 impl EffectorUi {
@@ -127,6 +130,7 @@ impl EffectorUi {
             shot_drag: 0,
             shot_grad: 0,
             tab_presses: vec![],
+            paste_key_down: false,
         }
     }
 
@@ -179,7 +183,6 @@ impl EffectorUi {
         let editing = ctx.egui_wants_keyboard_input();
         let focused = ctx.memory(|m| m.focused().is_some());
         let picker_open = widgets_picker_open(ctx);
-        let presets_hover = ctx.pointer_hover_pos().map(|p| self.presets_rect.contains(p)).unwrap_or(false);
         for (key, m) in events {
             let Some(mut combo) = KeyCombo::from_event(key, m) else { continue };
             // forward-delete (Del on Windows keyboards) works like Backspace
@@ -190,7 +193,10 @@ impl EffectorUi {
                 self.app.toggle_presentation(ctx);
                 continue;
             }
-            if !editing && !focused && !picker_open && self.app.mask_key(&combo) {
+            // a focused dropdown field uses the arrows, W / S, Space and Enter itself; every other
+            // plain key still reaches the shortcuts (before, any focused widget blocked them all)
+            let focus_eats = focused && matches!(combo.key.as_str(), "up" | "down" | "left" | "right" | "w" | "s" | "space" | "return") && !combo.has_modifier();
+            if !editing && !focus_eats && !picker_open && self.app.mask_key(&combo) {
                 continue;
             }
             let Some(action) = shortcuts::action_for(&combo) else { continue };
@@ -199,14 +205,7 @@ impl EffectorUi {
             }
             if !combo.has_modifier() {
                 let tool_key = matches!(action, Action::Crop | Action::ToolEdit | Action::ToolCanvas | Action::ToolMasks);
-                if picker_open || focused || self.app.show_command_palette || (self.app.is_cropping && !tool_key) {
-                    continue;
-                }
-                // while a browser panel is open, plain keys belong to it
-                if self.app.show_effect_browser && action != Action::ShowPresets {
-                    continue;
-                }
-                if presets_hover && self.app.show_preset_browser && matches!(combo.key.as_str(), "left" | "right" | "up" | "down") {
+                if picker_open || focus_eats || self.app.show_command_palette || (self.app.is_cropping && !tool_key) {
                     continue;
                 }
             }
@@ -267,9 +266,6 @@ impl EffectorUi {
                 ui.add_space(8.0);
                 if tool_button(ui, "gearshape", &format!("{}  {}", tr("Settings"), if shortcuts::IS_MAC { "⌘," } else { "Ctrl+," }), true, self.app.show_settings).clicked() {
                     self.app.show_settings = !self.app.show_settings;
-                }
-                if tool_button(ui, "square.and.arrow.up", &format!("{}  {}", tr("Export Image…"), shortcuts::display(Action::Export)), has, false).clicked() {
-                    self.app.show_export = true;
                 }
                 if tool_button(ui, "square.split.2x1", &format!("{}  {}", tr("Toggle Before / After"), shortcuts::display(Action::BeforeAfter)), has, self.app.show_original).clicked() {
                     self.app.perform(Action::BeforeAfter, &ctx);
@@ -513,10 +509,20 @@ impl EffectorUi {
             return;
         }
         ctx.input_mut(|i| i.raw.dropped_files.clear());
-        let (luts, mut others): (Vec<PathBuf>, Vec<PathBuf>) = files.into_iter().partition(|p| p.extension().map(|e| e.eq_ignore_ascii_case("cube")).unwrap_or(false));
+        let (luts, others): (Vec<PathBuf>, Vec<PathBuf>) = files.into_iter().partition(|p| p.extension().map(|e| e.eq_ignore_ascii_case("cube")).unwrap_or(false));
+        let (presets, mut others): (Vec<PathBuf>, Vec<PathBuf>) = others.into_iter().partition(|p| crate::lrpreset::is_preset_path(p));
         if self.app.has_image() && !luts.is_empty() {
             if let Some(l) = inspector::add_luts(&luts) {
                 self.app.add_lut_layer(l);
+            }
+        }
+        // Lightroom presets: each one becomes a LUT & Presets layer (and is kept in the library)
+        if self.app.has_image() {
+            for p in &presets {
+                match crate::lrpreset::add_to_library(std::slice::from_ref(p)) {
+                    Some(pr) => self.app.add_preset_layer(pr),
+                    None => self.app.flash(&tr("This is not a Lightroom preset.")),
+                }
             }
         }
         if !others.is_empty() {
@@ -600,6 +606,15 @@ fn megapixels(w: usize, h: usize) -> String { format!("{:.1} MP", (w * h) as f64
 
 impl eframe::App for EffectorUi {
     fn raw_input_hook(&mut self, ctx: &egui::Context, raw: &mut egui::RawInput) {
+        // egui-winit swallows ⌘/Ctrl+V and only emits Paste / PasteImage when the clipboard holds
+        // text or a bitmap. Files copied in Explorer carry neither, so on Windows the key itself is
+        // read from the OS and turned into a paste event (only when nothing is being typed).
+        let got_paste = raw.events.iter().any(|e| matches!(e, egui::Event::Paste(_) | egui::Event::PasteImage(_)));
+        let v_down = os_ctrl_v_down();
+        if v_down && !self.paste_key_down && !got_paste && !ctx.egui_wants_keyboard_input() {
+            raw.events.push(egui::Event::Paste(String::new()));
+        }
+        self.paste_key_down = v_down || got_paste;
         // Leave Tab alone while typing, in dialogs and while recording a shortcut.
         if ctx.egui_wants_keyboard_input() || dialogs::is_recording_shortcut(ctx) || self.app.dialog.is_some() || self.app.show_export || self.app.show_settings {
             return;
@@ -707,11 +722,7 @@ impl eframe::App for EffectorUi {
                     .default_size(s.right_width as f32)
                     .size_range(240.0..=max_right)
                     .frame(egui::Frame::new().fill(panel_bg()))
-                    .show(ui, |ui| {
-                        histogram::panel(ui, &mut self.app);
-                        tools::tool_strip(ui, &mut self.app);
-                        tools::tool_panel(ui, &mut self.app);
-                    });
+                    .show(ui, |ui| self.right_sidebar(ui));
                 let (lw, rw) = (left.response.rect.width() as f64, right.response.rect.width() as f64);
                 if (lw - s.left_width).abs() > 1.0 || (rw - s.right_width).abs() > 1.0 {
                     settings::update(|s| {
@@ -805,6 +816,37 @@ impl EffectorUi {
                     }
                 }
                 "browser" => self.app.show_effect_browser = true,
+                // xmp:<file>: a LUT & Presets layer with that Lightroom preset; xmpconvert: converts
+                // the selected one to layers
+                "xmp" => {
+                    if let Ok(pr) = crate::lrpreset::read_file(std::path::Path::new(arg)) {
+                        self.app.add_preset_layer(pr);
+                    }
+                }
+                "xmpconvert" => {
+                    if let Some(id) = self.app.selected_id {
+                        self.app.convert_preset_layer(id);
+                    }
+                }
+                // resetmenu: the Reset pop-up of the right sidebar; texlist: the texture list of the
+                // selected Image Overlay layer
+                // group: groups every layer; label:<colour>: colour label of the selected layer
+                "group" => {
+                    self.app.select_all_layers();
+                    self.app.group_selected();
+                }
+                "label" => {
+                    if let Some(id) = self.app.selected_id {
+                        let l = (!arg.is_empty()).then(|| arg.to_string());
+                        self.app.update_layer(id, None, |n| n.label = l.clone());
+                    }
+                }
+                "resetmenu" => egui::Popup::open_id(ctx, Id::new("reset-menu")),
+                "texlist" => {
+                    if let Some(lid) = self.app.selected_id {
+                        egui::Popup::open_id(ctx, Id::new(("img-picker", lid, "image")).with("list"));
+                    }
+                }
                 "clip" => self.app.perform(Action::ShowClipping, ctx),
                 "scope" => crate::settings::update(|s| s.monitor_tab = "vectorscope".into()),
                 // mask:<subject|background|linear|radial|brush>: a new mask on the selected layer
@@ -897,6 +939,73 @@ impl EffectorUi {
         }
     }
 
+    /// Histogram, tool strip and tool panel, with Reset / Export pinned to the bottom (the mirror of
+    /// Effects / Presets at the top of the left sidebar).
+    fn right_sidebar(&mut self, ui: &mut Ui) {
+        const FOOTER_H: f32 = 28.0 + 2.0 * 10.0;
+        let rect = ui.available_rect_before_wrap();
+        let top = Rect::from_min_max(rect.min, pos2(rect.right(), rect.bottom() - FOOTER_H));
+        let foot = Rect::from_min_max(pos2(rect.left(), rect.bottom() - FOOTER_H), rect.max);
+        ui.scope_builder(egui::UiBuilder::new().max_rect(top), |ui| {
+            ui.set_clip_rect(top);
+            histogram::panel(ui, &mut self.app);
+            tools::tool_strip(ui, &mut self.app);
+            tools::tool_panel(ui, &mut self.app);
+        });
+        ui.painter().rect_filled(Rect::from_min_max(foot.min, pos2(foot.right(), foot.top() + 1.0)), CornerRadius::ZERO, separator());
+        let inner = foot.shrink2(vec2(10.0, 10.0));
+        let has = self.app.has_image();
+        let bw = (inner.width() - 6.0) / 2.0;
+        let r1 = Rect::from_min_size(inner.min, vec2(bw, 28.0));
+        let r2 = Rect::from_min_size(pos2(inner.right() - bw, inner.top()), vec2(bw, 28.0));
+        let reset_id = Id::new("reset-menu");
+        let reset_open = egui::Popup::is_id_open(ui.ctx(), reset_id);
+        let reset = footer_button(ui, r1, Id::new("reset-btn"), "arrow.counterclockwise", &tr("Reset"), has, reset_open);
+        if reset.clicked() {
+            ui.data_mut(|d| d.insert_temp(reset_id, crate::app::ResetParts::ALL));
+            egui::Popup::toggle_id(ui.ctx(), reset_id);
+        }
+        let reset = reset.on_hover_text(tr("Choose what to reset"));
+        egui::Popup::new(reset_id, ui.ctx().clone(), egui::PopupAnchor::from(&reset), ui.layer_id())
+            .open_memory(None)
+            .align(egui::RectAlign::TOP_START)
+            .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
+            .show(|ui| {
+                ui.set_width(bw.max(200.0));
+                let mut parts: crate::app::ResetParts = ui.data(|d| d.get_temp(reset_id)).unwrap_or(crate::app::ResetParts::ALL);
+                ui.add_space(2.0);
+                ui.label(egui::RichText::new(spaced_upper(&tr("Reset"))).font(semibold(9.5)).extra_letter_spacing(0.8).color(text_faint()));
+                ui.add_space(2.0);
+                ui.spacing_mut().item_spacing.y = 6.0;
+                for (label, v) in [("Effects", &mut parts.effects), ("Masks", &mut parts.masks), ("Crop", &mut parts.crop), ("Canvas", &mut parts.canvas)] {
+                    if let Some(n) = toggle_row(ui, label, *v) {
+                        *v = n;
+                    }
+                }
+                ui.add_space(4.0);
+                let n = {
+                    let mut ids = self.app.strip_selection.clone();
+                    ids.extend(self.app.active_id);
+                    ids
+                };
+                let label = if n.len() > 1 { trf("Reset %d images", &[&n.len()]) } else { tr("Apply") };
+                ui.add_enabled_ui(parts.any(), |ui| {
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        if pill_button(ui, &label, true).clicked() {
+                            self.app.reset_parts(&n, parts);
+                            egui::Popup::close_id(ui.ctx(), reset_id);
+                        }
+                    });
+                });
+                ui.data_mut(|d| d.insert_temp(reset_id, parts));
+            });
+        let export = footer_button(ui, r2, Id::new("export-btn"), "square.and.arrow.up", &tr("Export"), has, self.app.show_export);
+        if export.clicked() {
+            self.app.perform(Action::Export, &ui.ctx().clone());
+        }
+        export.on_hover_text(format!("{}  {}", tr("Export Image…"), shortcuts::display(Action::Export)));
+    }
+
     /// Layers on top; when Effects or Presets is open it takes the lower part (split adjustable by
     /// dragging). Effects has priority: it replaces Presets while open, and Presets comes back after.
     fn sidebar(&mut self, ui: &mut Ui) {
@@ -975,3 +1084,37 @@ pub fn run(open: Vec<PathBuf>) -> eframe::Result {
 
 pub fn version_line() -> String { format!("EFFECTOR {VERSION}") }
 
+
+/// Whether Ctrl+V (without Shift / Alt) is physically held right now (Windows only; elsewhere the
+/// clipboard events already cover every case).
+#[cfg(target_os = "windows")]
+fn os_ctrl_v_down() -> bool {
+    use windows::Win32::UI::Input::KeyboardAndMouse::GetAsyncKeyState;
+    let down = |vk: i32| unsafe { (GetAsyncKeyState(vk) as u16 & 0x8000) != 0 };
+    // VK_V, VK_CONTROL, VK_SHIFT, VK_MENU (Alt)
+    down(0x56) && down(0x11) && !down(0x10) && !down(0x12)
+}
+
+#[cfg(not(target_os = "windows"))]
+fn os_ctrl_v_down() -> bool {
+    false
+}
+
+/// The yellow buttons pinned to the bottom of the right sidebar.
+fn footer_button(ui: &mut Ui, r: Rect, id: Id, symbol: &str, label: &str, enabled: bool, on: bool) -> egui::Response {
+    let resp = ui.interact(r, id, if enabled { Sense::click() } else { Sense::hover() });
+    let mut bg = if on { with_alpha(ACCENT, 0.75) } else { ACCENT };
+    if resp.is_pointer_button_down_on() {
+        bg = with_alpha(bg, 0.75);
+    }
+    if !enabled {
+        bg = with_alpha(bg, 0.4);
+    }
+    ui.painter().rect_filled(r, CornerRadius::same(7), bg);
+    if on {
+        ui.painter().rect_stroke(r, CornerRadius::same(7), egui::Stroke::new(1.5, text()), egui::StrokeKind::Inside);
+    }
+    let g = ui.painter().layout_job(rich_job(&format!("{}  {}", icon_text(symbol), label), semibold(12.0), egui::Color32::BLACK, None));
+    ui.painter().galley(r.center() - g.size() / 2.0, g, egui::Color32::BLACK);
+    resp
+}

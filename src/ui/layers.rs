@@ -1,4 +1,4 @@
-//! Layers panel: Add Effect / Presets buttons, the layer tree with groups, multi-selection,
+//! Layers panel: Effects / Presets buttons, the layer tree with groups, multi-selection,
 //! drag to reorder (above / below / inside groups), rename, visibility, mask and context menu.
 
 use egui::{pos2, vec2, Align2, CornerRadius, Id, Rect, Sense, Stroke, StrokeKind, Ui};
@@ -35,17 +35,16 @@ pub fn layers_panel(ui: &mut Ui, app: &mut AppState) {
                 ui.spacing_mut().item_spacing.x = 6.0;
                 let bw = (w - 6.0) / 2.0;
                 let eon = app.show_effect_browser;
+                // like Presets: yellow while open, grey when closed
                 let (r1, add) = ui.allocate_exact_size(vec2(bw, 28.0), Sense::click());
-                ui.painter().rect_filled(r1, CornerRadius::same(7), if eon { with_alpha(ACCENT, 0.75) } else { ACCENT });
-                if eon {
-                    ui.painter().rect_stroke(r1, CornerRadius::same(7), egui::Stroke::new(1.5, text()), egui::StrokeKind::Inside);
-                }
-                let g = ui.painter().layout_job(rich_job(&format!("{}  {}", icon_text("plus"), tr("Add Effect")), semibold(12.0), egui::Color32::BLACK, None));
-                ui.painter().galley(r1.center() - g.size() / 2.0, g, egui::Color32::BLACK);
+                ui.painter().rect_filled(r1, CornerRadius::same(7), if eon { ACCENT } else { field_strong() });
+                let fg = if eon { egui::Color32::BLACK } else { text() };
+                let g = ui.painter().layout_job(rich_job(&format!("{}  {}", icon_text("plus"), tr("Effects")), semibold(12.0), fg, None));
+                ui.painter().galley(r1.center() - g.size() / 2.0, g, fg);
                 if add.clicked() {
                     app.perform(Action::AddEffect, &ui.ctx().clone());
                 }
-                add.on_hover_text(format!("{}  {}", tr("Add Effect…"), display(Action::AddEffect)));
+                add.on_hover_text(format!("{}  {}", tr("Open the effects panel"), display(Action::AddEffect)));
                 let on = app.show_preset_browser && !app.show_effect_browser;
                 let (r2, pr) = ui.allocate_exact_size(vec2(bw, 28.0), Sense::click());
                 ui.painter().rect_filled(r2, CornerRadius::same(7), if on { ACCENT } else { field_strong() });
@@ -91,10 +90,23 @@ pub fn layers_panel(ui: &mut Ui, app: &mut AppState) {
         ui.add_space(6.0);
         let top = ui.cursor().top();
         ui.spacing_mut().item_spacing.y = ROW_GAP;
+        // colour label of the open group at each depth (for the guide lines)
+        let mut group_labels: Vec<Option<String>> = vec![];
         for (node, depth) in &rows {
             let dim = drag.as_ref().map(|d| d.ids.contains(&node.id)).unwrap_or(false);
             let ind = drag.as_ref().filter(|d| !d.to_bottom && d.target == Some(node.id)).and_then(|d| d.pos);
             let resp = layer_row(ui, app, node, *depth, dim, ind);
+            // guide lines: one per enclosing group, under its chevron, in the group's colour
+            group_labels.truncate(*depth);
+            let r = resp.rect;
+            for (level, label) in group_labels.iter().enumerate() {
+                let x = r.left() + 18.0 + level as f32 * 14.0;
+                let col = group_label_color(label.as_deref()).unwrap_or_else(|| with_alpha(text_faint(), 0.55));
+                ui.painter().line_segment([pos2(x, r.top() - ROW_GAP), pos2(x, r.bottom())], Stroke::new(2.0, col));
+            }
+            if node.is_group {
+                group_labels.push(node.label.clone());
+            }
             // drag to reorder
             if resp.drag_started() {
                 if !app.selected_ids.contains(&node.id) {
@@ -256,7 +268,12 @@ fn layer_row(ui: &mut Ui, app: &mut AppState, node: &LayerNode, depth: usize, di
     } else {
         crate::effects::effect(&node.effect_id).map(|e| e.symbol).unwrap_or("square")
     };
-    paint_icon(ui, Rect::from_center_size(pos2(x + 9.0, cy), vec2(18.0, 18.0)), sym, 13.0, with_alpha(if selected { accent_text() } else { text_dim() }, opacity));
+    let icon_col = match group_label_color(node.label.as_deref()).filter(|_| node.is_group) {
+        Some(c) => c,
+        None if selected => accent_text(),
+        None => text_dim(),
+    };
+    paint_icon(ui, Rect::from_center_size(pos2(x + 9.0, cy), vec2(18.0, 18.0)), sym, 13.0, with_alpha(icon_col, opacity));
     x += 24.0;
     // right side controls
     let mut right = rect.right() - 10.0;

@@ -9,11 +9,11 @@
 - Formatos aceitos: JPG, PNG, HEIC, TIFF, RAW (CR3, ARW, NEF, DNG…) e projetos `.effector`.
 
 ## Layers
-- **Adicionar Efeito** (ou **⇧⌘A**) abre o navegador de efeitos na **metade de baixo da sidebar**, no lugar dos presets (que voltam quando você fecha os efeitos), com miniaturas feitas a partir da sua imagem.
+- **Efeitos** (ou **⇧⌘A**) abre o navegador de efeitos na **metade de baixo da sidebar**, no lugar dos presets (que voltam quando você fecha os efeitos), com miniaturas feitas a partir da sua imagem. Ele **fica aberto** depois de adicionar, como o de Presets: adicione quantos quiser e feche no **✕**, no **⎋** ou no botão.
 - **Prévia ao vivo:** passe o mouse sobre um efeito ou preset (ou use ↑ ↓ ← →) para vê-lo aplicado na imagem antes de adicionar. **↩** adiciona, **⎋** fecha. Dá para desligar em Configurações.
 - **Seleção múltipla:** **⇧-clique** seleciona um intervalo, **⌘-clique** adiciona ou remove um layer, **⌥⌘A** seleciona todos. Com vários selecionados aparecem ações em massa (agrupar, duplicar, ocultar, excluir), e a barra de mesclagem e opacidade muda todos de uma vez. Arrastar qualquer layer selecionado move todos.
 - **⌘K** abre a paleta de comandos: digite o nome de qualquer efeito, preset ou comando.
-- O botão no topo do navegador alterna entre **grade** e **lista** (a lista é compacta: só miniatura pequena e nome; a descrição aparece ao passar o mouse). Um título discreto no topo mostra se o painel aberto é **Adicionar Efeito** ou **Presets**.
+- O botão no topo do navegador alterna entre **grade** e **lista** (a lista é compacta: só miniatura pequena e nome; a descrição aparece ao passar o mouse). Um título discreto no topo mostra se o painel aberto é **Efeitos** ou **Presets**.
 - O layer **de cima** é aplicado **por último**, sobre tudo o que está abaixo.
 - Arraste para reordenar. Soltar no meio de um grupo coloca o layer **dentro** dele.
 - **⌘G** agrupa e **⇧⌘G** desagrupa. **⌘J** duplica (como no Photoshop) e **⌫** exclui. Cada grupo tem a própria opacidade e o próprio modo de mesclagem.
@@ -34,7 +34,8 @@
 - **Menus suspensos** (filmes, degradês, paletas, mesclagem, formatos, LUTs, Looks): clique e use **↑ ↓** ou **W / S** para ir passando com prévia ao vivo. **↩** mantém, **⎋** volta ao que estava antes. Com o menu fechado mas selecionado, ↑ ↓ também trocam a opção. A estrela ★ favorita: os favoritos aparecem no topo.
 - **Look**: todos os efeitos têm um seletor de Look no topo com pontos de partida prontos (de 3 a 20 por efeito).
 - **Paleta**: efeitos com cores escolhíveis (Light Leak, Threshold, Dither, Halftone, LED, Trail…) têm um seletor de **Paleta** que troca todas as cores de uma vez, com combinações prontas para cada efeito.
-- **LUT**: arraste arquivos `.cube` para o campo da LUT (ou direto para a imagem, que cria um layer de LUT). Toda LUT carregada fica salva na sua biblioteca e aparece no menu.
+- **LUT & Presets**: arraste LUTs `.cube` ou **presets do Lightroom** (`.xmp` / `.lrtemplate`) para o campo do efeito, ou direto para a imagem, que cria um layer. Tudo o que você carrega fica salvo na biblioteca e aparece no menu, separado em Presets do Lightroom e LUTs. Com um preset, **Converter em Layers** troca o layer por um grupo editável (Calibração, Básico, Curva de Tons, HSL, Color Grading, Vinheta, Grão…). Perfis, máscaras, correção de lente e nitidez do preset não são aplicados.
+- **Reset** e **Exportar** ficam fixos embaixo da sidebar da direita. **Reset** abre um menu para escolher o que redefinir (Efeitos, Máscaras, Recorte, Canvas) e **Aplicar**; ⌘Z desfaz.
 
 ## Presets
 - Botão **Presets** (ou **P**): abre os presets na **metade de baixo da sidebar**, dividindo o espaço com os layers (arraste a divisória para mudar a proporção; duplo clique volta para a metade). O painel fica aberto depois de aplicar e só fecha no **✕** ou no **P**; o app lembra se estava aberto. As setas navegam nos presets enquanto o mouse está sobre o painel ou a busca está ativa. Clique num preset para adicioná-lo **por cima como grupo**. São 100 presets do app, separados em DM's Specials, Cinema, Filme, Retrato & Luz, Y2K & Digital, Vídeo Retrô, Impressão & Gráfico, Pixel & Código, Filtros de Lente e Rastreio & HUD. Cada um combina de 3 a 8 efeitos (alguns organizados em grupos, como "Grade" e "Lens"), com grão fino e discreto.
@@ -109,7 +110,7 @@ Baseados no **Lightroom Classic** quando a função existe lá, e no **Photoshop
 | Colar imagem | ⌘V |
 | Desfazer / Refazer | ⌘Z / ⇧⌘Z |
 | Paleta de comandos | ⌘K |
-| Adicionar efeito | ⇧⌘A |
+| Efeitos | ⇧⌘A |
 | Antes / Depois | ] |
 | Antes / Depois dividido | Y |
 | Ferramentas: Editar / Recortar / Canvas & Bordas / Máscaras | E / R / ⇧B / ⇧W |
@@ -169,8 +170,8 @@ Baseados no **Lightroom Classic** quando a função existe lá, e no **Photoshop
 
 ## Sobreposição de Imagem
 - Coloca uma textura ou uma imagem sua por cima da foto. Começa em **Tela (Screen)**; troque o modo de mesclagem e a opacidade na lista de layers.
-- **Texturas** abre a biblioteca do app por categoria (Poeira, Grunge, Vidro, Papel, Plástico). Na primeira vez que o efeito é usado, a biblioteca é baixada (cerca de 235 MB, uma vez só).
-- **Escolher Arquivo…** ou arrastar uma imagem para o quadro usa uma imagem sua. Ela é reduzida para no máximo 3072 px e fica **salva dentro dos presets e projetos**, então quem abrir o preset exportado vê a mesma imagem.
+- Escolha o **grupo** (Poeira, Grunge, Vidro, Papel, Plástico) e depois a **textura** no segundo menu, com miniaturas. Passar o mouse numa textura mostra ela na foto; ↑ ↓ ou W / S trocam a textura. Na primeira vez que o efeito é usado, a biblioteca é baixada (cerca de 235 MB, uma vez só).
+- **Usar Imagem Própria…** ou arrastar uma imagem para o quadro usa uma imagem sua. Ela é reduzida para no máximo 3072 px e fica **salva dentro dos presets e projetos**, então quem abrir o preset exportado vê a mesma imagem.
 - O **dado** (Embaralhar) troca por outra textura da mesma categoria, espelhada ou girada.
 - **Posicionamento**: Preencher, Caber, Esticar ou Repetir, Escala, Posição X/Y, Rotação e Espelhar. **Distorção**: Perspectiva, Inclinação, Abaular / Comprimir e Onda. **Tom**: Inverter, Ponto Preto, Ponto Branco, Meios-tons, Saturação, Cor do Tom e Desfoque.
 - O controle **Só Luzes Pequenas** (Anamórfico e Estrela) evita que áreas claras grandes estourem.
@@ -225,3 +226,17 @@ Baseados no **Lightroom Classic** quando a função existe lá, e no **Photoshop
 - **Curvas**: um clique na linha cria um ponto só; clicar fora da linha não cria nada.
 - **⌘V / Ctrl+V** volta a colar imagens na filmstrip.
 - A prévia ao passar o mouse sobre efeitos e presets não para mais de funcionar.
+
+## Novos na 0.9.2
+- **Presets do Lightroom** (`.xmp` / `.lrtemplate`) no efeito **LUT & Presets**, com **Converter em Layers**.
+- **Calibração** (efeito novo): primárias vermelha, verde e azul e tom das sombras, como no Lightroom.
+- **Reset** (com escolha do que redefinir) e **Exportar** fixos embaixo da sidebar da direita.
+- **Efeitos** (antigo Adicionar Efeito) fica aberto depois de adicionar; os painéis Efeitos e Presets não usam mais setas nem W / S.
+- **Zoom com lupa**: arraste para a direita / cima para aproximar, esquerda / baixo para afastar; clique aproxima, Alt+clique afasta; **Espaço** + arrastar move a imagem; **Z** alterna Ajustar / 100%.
+- **Grupos**: linha-guia ao lado dos layers do grupo, **cor do grupo** e painel com a lista dos layers e ações.
+- **Molduras & Bordas** começa em Borda Simples.
+- **Sobreposição de Imagem**: menu de texturas com miniaturas, prévia e botão separado para a sua imagem.
+- A seção **Onde** saiu dos efeitos: use máscaras. Projetos antigos ganham uma máscara de Assunto / Fundo no lugar.
+- **Fibras Brancas** do Papel Rasgado vai até 300%.
+- **RAW** com revelação nova, parecida com o JPEG da câmera, sem tons lavados nem altas luzes coloridas.
+- **⌘V / Ctrl+V** cola imagens (prints, "Copiar imagem", arquivos copiados) na filmstrip e seleciona a nova.

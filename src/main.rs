@@ -13,6 +13,7 @@ mod gpu;
 mod histogram;
 mod imageio;
 mod l10n;
+mod lrpreset;
 mod model;
 mod overlay;
 mod presets;

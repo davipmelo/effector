@@ -80,7 +80,7 @@ struct BrowserMem {
     epoch: u64,
 }
 
-/// The floating "Add Effect" panel. Returns false when it should close.
+/// The floating "Effects" panel (stays open until closed, like Presets).
 pub fn effect_browser(ui: &mut Ui, app: &mut AppState) {
     let id = Id::new("effect-browser");
     let mut mem: BrowserMem = ui.data(|d| d.get_temp(id).unwrap_or_default());
@@ -93,7 +93,7 @@ pub fn effect_browser(ui: &mut Ui, app: &mut AppState) {
     let mut list_mode = settings::get().browser_list;
     let mut add: Option<&'static str> = None;
     let mouse = ui.ctx().pointer_hover_pos();
-    panel_title(ui, "Add Effect");
+    panel_title(ui, "Effects");
     egui::Frame::new().inner_margin(egui::Margin { left: 10, right: 10, top: 4, bottom: 8 }).show(ui, |ui| {
         ui.horizontal(|ui| {
             // exactly what the toggle (62) and close button (26) leave: a row even a pixel wider than
@@ -102,7 +102,7 @@ pub fn effect_browser(ui: &mut Ui, app: &mut AppState) {
             let avail = (ui.available_width() - 62.0 - 26.0 - 2.0 * sp).floor().max(40.0);
             ui.allocate_ui(vec2(avail, 34.0), |ui| {
                 let before = mem.query.clone();
-                let r = search_field(ui, id.with("q"), &tr("Search effects"), &mut mem.query, !mem.focus_done);
+                let r = search_field(ui, id.with("q"), &tr("Search effects"), &mut mem.query, false);
                 mem.focus_done = true;
                 if mem.query != before {
                     mem.highlight = None;
@@ -122,32 +122,14 @@ pub fn effect_browser(ui: &mut Ui, app: &mut AppState) {
             }
         });
     });
-    // keyboard
-    let (up, down, enter, esc) = ui.input(|i| {
-        (
-            i.key_pressed(egui::Key::ArrowUp) || i.key_pressed(egui::Key::ArrowLeft),
-            i.key_pressed(egui::Key::ArrowDown) || i.key_pressed(egui::Key::ArrowRight),
-            i.key_pressed(egui::Key::Enter),
-            i.key_pressed(egui::Key::Escape),
-        )
-    });
-    let mut scroll_to_highlight = false;
-    if esc {
+    // keyboard (0.9.2): only Esc closes (when no dropdown is open); arrows / W / S / Enter are left
+    // to the rest of the app. Enter in the search box adds the first result.
+    let scroll_to_highlight = false;
+    if ui.input(|i| i.key_pressed(egui::Key::Escape)) && !egui::Popup::is_any_open(ui.ctx()) && ui.ctx().memory(|m| m.focused().is_none() || m.has_focus(id.with("q"))) {
         app.show_effect_browser = false;
         app.set_preview_layers(None);
-    } else if (up || down) && !list.is_empty() {
-        let d: i64 = if up { -1 } else { 1 };
-        let i = mem.highlight.as_ref().and_then(|h| list.iter().position(|e| e.id == h)).map(|i| i as i64).unwrap_or(if d > 0 { -1 } else { list.len() as i64 });
-        let n = (i + d).clamp(0, list.len() as i64 - 1) as usize;
-        mem.key_nav_mouse = mouse;
-        mem.kb_nav = true;
-        mem.highlight = Some(list[n].id.to_string());
-        app.hover_preview(Some(vec![LayerNode::effect(list[n].id, None, None)]));
-        scroll_to_highlight = true;
-    } else if enter && add.is_none() {
-        add = mem.highlight.as_deref().and_then(|h| list.iter().find(|e| e.id == h).map(|e| e.id)).or(list.first().map(|e| e.id));
     }
-    let hint = keys_hint(&tr("Hover or ↑↓ to preview · click or ↩ to add · ⎋ close"));
+    let hint = keys_hint(&tr("Hover to preview · click to add · ⎋ close"));
     let footer_h = browser_footer_height(ui, &hint);
     let avail_h = ui.available_height() - footer_h;
     egui::ScrollArea::vertical().id_salt("browser-scroll").max_height(avail_h).auto_shrink([false, false]).show(ui, |ui| {
@@ -226,9 +208,11 @@ pub fn effect_browser(ui: &mut Ui, app: &mut AppState) {
     }
     if let Some(eid) = add {
         app.set_preview_layers(None);
+        // the panel stays open (like Presets) so several effects can be added in a row; the card
+        // keeps its highlight, so the hover preview only comes back once the pointer moves on
         app.add_effect(eid);
-        app.show_effect_browser = false;
-        mem = BrowserMem::default();
+        mem.highlight = Some(eid.to_string());
+        mem.kb_nav = false;
     }
     if !app.show_effect_browser {
         mem = BrowserMem::default();
@@ -351,36 +335,17 @@ pub fn presets_panel(ui: &mut Ui, app: &mut AppState) {
             }
         });
     });
-    // keys only while the pointer is over the panel or the search is focused
-    let active = !app.show_effect_browser && (hovering || mem.search_focused) && !app.show_command_palette;
-    let mut scroll_to = false;
-    if active {
-        let (up, down, enter, esc) = ui.input(|i| {
-            (
-                i.key_pressed(egui::Key::ArrowUp) || i.key_pressed(egui::Key::ArrowLeft),
-                i.key_pressed(egui::Key::ArrowDown) || i.key_pressed(egui::Key::ArrowRight),
-                i.key_pressed(egui::Key::Enter),
-                i.key_pressed(egui::Key::Escape),
-            )
-        });
-        if esc {
-            if mem.highlight.is_some() || mem.search_focused {
-                mem.highlight = None;
-                ui.memory_mut(|m| m.surrender_focus(id.with("q")));
-                app.hover_preview(None);
-            } else {
-                app.set_show_presets(false);
-            }
-        } else if (up || down) && !flat.is_empty() {
-            let d: i64 = if up { -1 } else { 1 };
-            let i = mem.highlight.and_then(|h| flat.iter().position(|p| p.id == h)).map(|i| i as i64).unwrap_or(if d > 0 { -1 } else { flat.len() as i64 });
-            let n = (i + d).clamp(0, flat.len() as i64 - 1) as usize;
-            mem.key_nav_mouse = mouse;
-            mem.highlight = Some(flat[n].id);
-            app.hover_preview(Some(app.preset_preview_layers(&flat[n])));
-            scroll_to = true;
-        } else if enter && apply.is_none() && !mem.search_focused {
-            apply = mem.highlight.and_then(|h| flat.iter().find(|p| p.id == h).cloned()).or(flat.first().cloned());
+    // keyboard (0.9.2): only Esc (clears the search / highlight, then closes), while the pointer is
+    // over the panel or the search is focused; arrows / W / S / Enter are left to the rest of the app
+    let active = !app.show_effect_browser && (hovering || mem.search_focused) && !app.show_command_palette && !egui::Popup::is_any_open(ui.ctx());
+    let scroll_to = false;
+    if active && ui.input(|i| i.key_pressed(egui::Key::Escape)) {
+        if mem.highlight.is_some() || mem.search_focused {
+            mem.highlight = None;
+            ui.memory_mut(|m| m.surrender_focus(id.with("q")));
+            app.hover_preview(None);
+        } else {
+            app.set_show_presets(false);
         }
     }
     if !hovering && !mem.search_focused && mem.highlight.is_some() && !scroll_to {

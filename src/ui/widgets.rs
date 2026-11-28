@@ -891,7 +891,7 @@ pub fn view_mode_toggle(ui: &mut Ui, id: Id, list_mode: bool) -> Option<bool> {
     let (rect, _) = ui.allocate_exact_size(vec2(62.0, 30.0), Sense::hover());
     ui.painter().rect_filled(rect, CornerRadius::same(7), field());
     let mut out = None;
-    for (i, (sym, list, help)) in [("square.grid.2x2", false, "Grid"), ("list.bullet", true, "List")].iter().enumerate() {
+    for (i, (sym, list, help)) in [("list.bullet", true, "List"), ("square.grid.2x2", false, "Grid")].iter().enumerate() {
         let r = Rect::from_min_size(pos2(rect.left() + 2.0 + i as f32 * 30.0, rect.top() + 2.0), vec2(28.0, 26.0));
         let resp = ui.interact(r, id.with(i), Sense::click());
         let sel = list_mode == *list;

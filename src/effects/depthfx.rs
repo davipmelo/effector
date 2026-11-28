@@ -48,7 +48,7 @@ fn bokeh(input: &T, p: &Params, ctx: &mut Ctx) -> T {
     ctx.apply("k_clamp", &[&out], &[])
 }
 
-fn uses_focus_depth(p: &Params) -> bool { p.choice_or("focusMode", "depth") == "depth" || uses_subject_bias(p) }
+fn uses_focus_depth(p: &Params) -> bool { p.choice_or("focusMode", "depth") == "depth" }
 
 pub fn depth_blur() -> Effect {
     Effect::new("depthblur", "Background Blur", Category::Blur, |input, p, ctx| bokeh(input, p, ctx))

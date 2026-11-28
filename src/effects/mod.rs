@@ -125,7 +125,7 @@ impl Effect {
             section_colors: vec![],
             produces_alpha: false,
             hidden: false,
-            uses_subject: uses_subject_bias,
+            uses_subject: no_subject,
             fine_pattern: false,
             default_blend: BlendMode::Normal,
             apply,
@@ -140,11 +140,6 @@ impl Effect {
     pub fn fine_pattern(mut self) -> Self { self.fine_pattern = true; self }
     pub fn blend(mut self, b: BlendMode) -> Self { self.default_blend = b; self }
     pub fn subject(mut self, f: fn(&Params) -> bool) -> Self { self.uses_subject = f; self }
-    /// Adds the standard "Where" section (only on the subject or the background, AI-detected).
-    pub fn depth_bias(mut self) -> Self {
-        self.params.extend(depth_bias_params());
-        self
-    }
 
     pub fn id(&self) -> &'static str { self.id }
     pub fn name(&self) -> &'static str { self.name }
@@ -190,15 +185,9 @@ pub fn hex(s: &str) -> Rgba { Rgba::hex(s) }
 
 pub fn s(key: &str, label: &str, min: f64, max: f64, def: f64) -> ParamDef { ParamDef::slider(key, label, min, max, def) }
 
-/// Standard per-effect depth weighting, applied by the renderer (see `renderer::depth_bias`).
-pub fn depth_bias_params() -> Vec<ParamDef> {
-    vec![
-        ParamDef::segmented("depthBias", "Apply To", &[("off", "Everywhere"), ("far", "Background"), ("near", "Subject")], "off").sec("Where"),
-        s("depthBiasAmount", "Amount", 0.0, 100.0, 80.0).unit("%").step(1.0).sec("Where").vis(when_not("depthBias", "off")),
-    ]
-}
-
-pub fn uses_subject_bias(p: &Params) -> bool { matches!(p.choice("depthBias").as_str(), "far" | "near") }
+/// Effects don't read the subject matte unless they say so (`Effect::subject`). The old per-effect
+/// "Where" (subject / background) setting became a real mask in 0.9.2 (`DocumentState::adopt_masks`).
+pub fn no_subject(_: &Params) -> bool { false }
 
 static REGISTRY: OnceLock<Vec<Effect>> = OnceLock::new();
 
@@ -206,7 +195,7 @@ pub fn all() -> &'static [Effect] {
     REGISTRY.get_or_init(|| {
         let mut v = vec![
             // Adjust & color
-            adjust::basic(), adjust::curves(), adjust::hsl(), adjust::huesat(), adjust::bw(), color::color_grade(), color::gradient_map(), color::lut(),
+            adjust::basic(), adjust::curves(), adjust::hsl(), adjust::huesat(), adjust::bw(), color::color_grade(), color::gradient_map(), color::lut(), color::calibration(),
             lens::sharpen(), adjust::invert(), adjust::posterize(), adjust::threshold(),
             // Print & pixel
             dither::dither(), print::halftone(), ascii::ascii(), extra::print_wear(), copy::photocopy(), copy::thermal(),

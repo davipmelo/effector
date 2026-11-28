@@ -40,7 +40,7 @@ pub fn reeded_glass() -> Effect {
     })
     .symbol("rectangle.split.3x1")
     .summary("Fluted / ribbed glass: every rib is a little cylindrical lens that squeezes and repeats what is behind it.")
-    .subject(|p| p.bool("depthAware") || crate::effects::uses_subject_bias(p))
+    .subject(|p| p.bool("depthAware"))
     .params(vec![
         ParamDef::segmented("profile", "Rib Shape", &[("round", "Round"), ("concave", "Fluted"), ("prism", "Prism"), ("wave", "Wave")], "round").sec("Glass"),
         s("width", "Rib Width", 2.0, 200.0, 12.0).step(0.5).curve(1.8).sec("Glass"),

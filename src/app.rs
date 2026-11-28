@@ -630,18 +630,24 @@ impl AppState {
         self.schedule_session_save();
     }
 
-    pub fn reset_settings(&mut self, ids: &HashSet<Uuid>) {
+    pub fn reset_settings(&mut self, ids: &HashSet<Uuid>) { self.reset_parts(ids, ResetParts::ALL); }
+
+    /// Resets only the chosen parts (effects, masks, crop, canvas) of the given images; one undo step each.
+    pub fn reset_parts(&mut self, ids: &HashSet<Uuid>, parts: ResetParts) {
         let active = self.active_id;
         let mut touched = vec![];
         for t in self.docs.iter_mut().filter(|d| ids.contains(&d.id) && Some(d.id) != active) {
             t.undo.push(t.state.clone());
             t.redo.clear();
-            t.state = DocumentState::default();
+            parts.apply(&mut t.state);
             t.is_dirty = true;
             touched.push(t.id);
         }
         if active.map(|a| ids.contains(&a)).unwrap_or(false) {
-            self.edit(None, |s| *s = DocumentState::default());
+            self.edit(None, |s| parts.apply(s));
+            if parts.masks {
+                self.selected_mask = None;
+            }
         }
         for id in touched {
             self.make_strip_thumb(id);
@@ -946,6 +952,41 @@ impl AppState {
         let node = LayerNode::effect("lut", Some(l.name.clone()), Some(p));
         self.insert_above_selection(node);
         self.flash(&trf("LUT added: %@", &[&l.name]));
+    }
+
+    /// A LUT & Presets layer holding a Lightroom preset → a group of editable layers that rebuild
+    /// it (same mask, blend and visibility; the group's opacity is the layer's Amount).
+    pub fn convert_preset_layer(&mut self, id: Uuid) {
+        let Some(node) = self.layers().find(id).cloned() else { return };
+        let Some(pr) = node.params.lr_preset("preset") else { return };
+        let mut children = crate::lrpreset::layers(&pr);
+        if children.is_empty() {
+            self.flash(&tr("This preset has no settings EFFECTOR can rebuild"));
+            return;
+        }
+        // children are listed top first (applied last)
+        children.reverse();
+        let mut g = LayerNode::group(&pr.name, children);
+        g.opacity = (node.params.num("amount", 100.0) / 100.0).clamp(0.0, 1.0);
+        g.enabled = node.enabled;
+        g.blend = node.blend;
+        g.mask = node.mask;
+        let gid = g.id;
+        self.edit(None, |s| {
+            s.layers.update(id, &mut |n: &mut LayerNode| *n = g.clone());
+        });
+        self.selected_id = Some(gid);
+        self.flash(&trf("%@ converted to layers", &[&pr.name]));
+    }
+
+    /// Adds a LUT & Presets layer with a Lightroom preset.
+    pub fn add_preset_layer(&mut self, pr: crate::lrpreset::LrPreset) {
+        let mut p = Params::default();
+        let name = pr.name.clone();
+        p.set("preset", ParamValue::Preset(pr));
+        let node = LayerNode::effect("lut", Some(name.clone()), Some(p));
+        self.insert_above_selection(node);
+        self.flash(&trf("Preset added: %@", &[&name]));
     }
 
     pub fn insert_above_selection(&mut self, node: LayerNode) {
@@ -2311,4 +2352,43 @@ pub fn session_dir() -> PathBuf {
 fn rand_seed() -> u64 {
     let t = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos() as u64).unwrap_or(42);
     t ^ 0x5DEECE66D
+}
+
+/// Which parts of an image the Reset button clears.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub struct ResetParts {
+    pub effects: bool,
+    pub masks: bool,
+    pub crop: bool,
+    pub canvas: bool,
+}
+
+impl ResetParts {
+    pub const ALL: ResetParts = ResetParts { effects: true, masks: true, crop: true, canvas: true };
+
+    pub fn any(&self) -> bool { self.effects || self.masks || self.crop || self.canvas }
+
+    pub fn apply(&self, s: &mut DocumentState) {
+        if self.effects {
+            s.layers.clear();
+        }
+        if self.masks {
+            s.masks.clear();
+            // effects that stay lose the (now gone) mask they were limited to
+            fn clear(nodes: &mut [LayerNode]) {
+                for n in nodes.iter_mut() {
+                    n.mask = None;
+                    n.embedded_mask = None;
+                    clear(&mut n.children);
+                }
+            }
+            clear(&mut s.layers);
+        }
+        if self.crop {
+            s.crop = CropRect::default();
+        }
+        if self.canvas {
+            s.canvas = None;
+        }
+    }
 }

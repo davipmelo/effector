@@ -103,7 +103,6 @@ pub fn image_overlay() -> Effect {
         s("tintAmt", "Tint", 0.0, 100.0, 0.0).step(1.0).unit("%").sec("Tone"),
         s("blur", "Blur", 0.0, 50.0, 0.0).step(0.5).curve(1.6).sec("Tone"),
     ])
-    .depth_bias()
     .looks(vec![
         look_g("natural", "Natural", "Tone", vals![]),
         look_g("subtle", "Subtle", "Tone", vals!["black" => 20.0, "midtones" => 80.0]),

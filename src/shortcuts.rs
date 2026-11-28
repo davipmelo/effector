@@ -214,7 +214,7 @@ impl Action {
             Undo => "Undo",
             Redo => "Redo",
             CommandPalette => "Command Palette",
-            AddEffect => "Add Effect…",
+            AddEffect => "Effects",
             BeforeAfter => "Toggle Before / After",
             Crop => "Crop",
             Group => "Group Layer",

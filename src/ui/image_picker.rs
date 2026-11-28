@@ -1,6 +1,5 @@
-//! Inspector control of an image parameter (Image Overlay, 0.9.1): the current image, the
-//! built-in texture library by category (downloaded once), the user's own files (button or drop)
-//! and Shuffle.
+//! Inspector control of an image parameter (Image Overlay): the texture group and a dropdown of its
+//! textures (built-in library, downloaded once), Shuffle, and the user's own files (button or drop).
 
 use std::collections::HashMap;
 use std::sync::{Mutex, OnceLock};
@@ -95,61 +94,209 @@ fn random(n: usize) -> usize {
 
 #[derive(Clone, Default)]
 struct Mem {
+    /// the texture list is open (to notice when it closes)
     open: bool,
-    category: String,
+    /// the list was just opened: scroll it to the current texture
+    scroll_to: bool,
+    /// texture when the list opened (hover / key previews go back to it unless one is picked)
+    initial: Option<ImageRef>,
+    /// texture being previewed (hover / ↑↓ in the open list)
+    preview: Option<String>,
+    /// the last preview came from the keyboard: the pointer doesn't take over until it moves
+    key_mouse: Option<egui::Pos2>,
 }
 
+const ROW_H: f32 = 38.0;
+const USER_CAT: &str = "__user";
+
+/// Image control (0.9.2): the texture group, then a dropdown of that group's textures (thumbnail +
+/// name, live preview on hover and with ↑↓ / W·S), Shuffle, and a separate button for your own
+/// file (dropping an image on the control works too).
 pub fn image_control(ui: &mut Ui, app: &mut AppState, layer: &LayerNode, key: &str, cur: Option<ImageRef>) {
     let lid = layer.id;
     let mem_id = Id::new(("img-picker", lid, key));
+    let popup_id = mem_id.with("list");
     let mut mem: Mem = ui.data(|d| d.get_temp(mem_id).unwrap_or_default());
     let lib = textures::library();
     let dl = textures::download_state();
     let hovering_files = ui.ctx().input(|i| !i.raw.hovered_files.is_empty());
     let mut budget = 6usize;
     let mut pick: Option<ImageRef> = None;
+    let mut preview: Option<ImageRef> = None;
     let mut shuffle = false;
-    let frame = egui::Frame::new().inner_margin(8).stroke(Stroke::new(1.0, if hovering_files { ACCENT } else { separator() })).corner_radius(CornerRadius::same(8));
-    let resp = frame.show(ui, |ui| {
-        // current image
-        ui.horizontal(|ui| {
-            let (r, tresp) = ui.allocate_exact_size(vec2(72.0, 50.0), Sense::click());
-            let tex = cur.as_ref().and_then(|c| thumb_tex(ui, c, &mut budget));
-            paint_thumb(ui, r, tex.as_ref(), mem.open);
-            if tresp.on_hover_text(tr("Browse textures")).clicked() {
-                mem.open = !mem.open;
+    let start = ui.cursor().min;
+    let w = ui.available_width();
+    ui.spacing_mut().item_spacing.y = 6.0;
+    let open = egui::Popup::is_id_open(ui.ctx(), popup_id);
+    // the list closed without a pick: back to the texture it started from
+    if mem.open && !open {
+        if let Some(init) = mem.initial.take() {
+            if cur.as_ref().map(|c| c.id != init.id).unwrap_or(true) {
+                app.set_param(lid, key, ParamValue::Image(init), false);
             }
-            ui.vertical(|ui| {
-                let name = cur.as_ref().map(display_name).unwrap_or_else(|| tr("No image"));
-                ui.label(egui::RichText::new(name).font(medium(12.0)).color(text()));
-                let kind = match &cur {
-                    Some(c) if c.data.is_some() => tr("Your image · saved with presets and projects"),
-                    Some(_) => tr("Built-in texture"),
-                    None => String::new(),
-                };
-                ui.label(egui::RichText::new(kind).font(regular(10.0)).color(text_faint()));
-                ui.horizontal(|ui| {
-                    ui.spacing_mut().item_spacing.x = 4.0;
-                    if pill_icon_button(ui, "square.grid.2x2", &tr("Textures"), mem.open).clicked() {
-                        mem.open = !mem.open;
-                    }
-                    if pill_icon_button(ui, "folder", &tr("Choose File…"), false).on_hover_text(tr("Use an image of your own (it is saved inside presets and projects)")).clicked() {
-                        if let Some(f) = rfd::FileDialog::new().add_filter(&tr("Images"), &crate::imageio::IMAGE_EXTS).pick_file() {
-                            match textures::user_image_from_file(&f) {
-                                Ok(r) => pick = Some(r),
-                                Err(e) => app.alert(&tr("This image could not be opened."), &e),
+        }
+        mem.preview = None;
+        app.end_browse();
+    }
+    mem.open = open;
+
+    if let Some(lib) = &lib {
+        // 1. the group
+        let cat_id = cur.as_ref().and_then(category_of).filter(|c| lib.iter().any(|x| x.id == *c)).unwrap_or_else(|| USER_CAT.to_string());
+        let items: Vec<PickerItem> = lib.iter().map(|c| PickerItem::new(&c.id, &format!("{}  ·  {}", tr(&c.name), c.items.len()), None)).collect();
+        let title = if cat_id == USER_CAT { Some(tr("Your image")) } else { None };
+        let r = picker_field(ui, "texcat", &items, &cat_id, title.as_deref(), &[], true);
+        if r.opened {
+            app.begin_browse();
+        }
+        if let Some(c) = r.selected.and_then(|id| lib.iter().find(|x| x.id == id)) {
+            if let Some(it) = c.items.first() {
+                app.set_param(lid, key, ParamValue::Image(ImageRef::builtin(&it.id, &it.name)), false);
+            }
+        }
+        if r.closed {
+            app.end_browse();
+        }
+        let group: Vec<ImageRef> = lib.iter().find(|c| c.id == cat_id).map(|c| c.items.iter().map(|i| ImageRef::builtin(&i.id, &i.name)).collect()).unwrap_or_default();
+
+        // 2. the texture of that group + shuffle
+        let (row, _) = ui.allocate_exact_size(vec2(w, 30.0), Sense::hover());
+        let fr = Rect::from_min_max(row.min, pos2(row.right() - 30.0 - 6.0, row.bottom()));
+        let dice = Rect::from_min_max(pos2(fr.right() + 6.0, row.top()), row.max);
+        let enabled = !group.is_empty();
+        let fresp = ui.interact(fr, mem_id.with("field"), if enabled { Sense::click() } else { Sense::hover() });
+        ui.painter().rect_filled(fr, CornerRadius::same(6), if open || fresp.hovered() { field_strong() } else { field() });
+        if fresp.has_focus() && !open {
+            ui.painter().rect_stroke(fr, CornerRadius::same(6), Stroke::new(1.0, with_alpha(ACCENT, 0.7)), StrokeKind::Inside);
+        }
+        let tr_ = Rect::from_min_size(pos2(fr.left() + 4.0, fr.top() + 4.0), vec2(32.0, fr.height() - 8.0));
+        let tex = cur.as_ref().and_then(|c| thumb_tex(ui, c, &mut budget));
+        paint_thumb(ui, tr_, tex.as_ref(), false);
+        let name = cur.as_ref().map(display_name).unwrap_or_else(|| tr("No image"));
+        let mut job = rich_job(&name, label_font(), text(), None);
+        job.wrap = egui::text::TextWrapping::truncate_at_width(fr.right() - tr_.right() - 30.0);
+        let g = ui.painter().layout_job(job);
+        ui.painter().galley(pos2(tr_.right() + 8.0, fr.center().y - g.size().y / 2.0), g, text());
+        paint_icon(ui, Rect::from_center_size(pos2(fr.right() - 12.0, fr.center().y), vec2(10.0, 10.0)), "chevron.up.chevron.down", 9.0, text_dim());
+        let fresp = fresp.on_hover_text(tr("Click to choose · ↑↓ or W/S to browse"));
+        if fresp.clicked() {
+            fresp.request_focus();
+            if open {
+                // closing by the field keeps what is shown
+                mem.initial = None;
+            } else {
+                mem.initial = cur.clone();
+                mem.scroll_to = true;
+                app.begin_browse();
+            }
+            egui::Popup::toggle_id(ui.ctx(), popup_id);
+        }
+        // ↑ / ↓ / W / S: on the focused field they step through the group; in the open list they
+        // move the preview (Enter keeps it, Esc goes back)
+        let (up, down, enter, esc) = ui.input(|i| {
+            (
+                i.key_pressed(egui::Key::ArrowUp) || i.key_pressed(egui::Key::W),
+                i.key_pressed(egui::Key::ArrowDown) || i.key_pressed(egui::Key::S),
+                i.key_pressed(egui::Key::Enter),
+                i.key_pressed(egui::Key::Escape),
+            )
+        });
+        if fresp.has_focus() || open {
+            ui.memory_mut(|m| m.set_focus_lock_filter(fresp.id, egui::EventFilter { vertical_arrows: true, horizontal_arrows: false, tab: false, escape: true }));
+        }
+        let at = |id: Option<&str>| id.and_then(|id| group.iter().position(|g| g.id == id));
+        if (up || down) && !group.is_empty() && (fresp.has_focus() || open) {
+            let from = if open { at(mem.preview.as_deref()).or_else(|| at(cur.as_ref().map(|c| c.id.as_str()))) } else { at(cur.as_ref().map(|c| c.id.as_str())) };
+            let i = from.map(|i| i as i64).unwrap_or(-1);
+            let n = (i + if up { -1 } else { 1 }).clamp(0, group.len() as i64 - 1) as usize;
+            if open {
+                mem.preview = Some(group[n].id.clone());
+                mem.key_mouse = ui.ctx().pointer_hover_pos();
+                mem.scroll_to = true;
+                preview = Some(group[n].clone());
+            } else if Some(n) != from {
+                pick = Some(group[n].clone());
+            }
+        }
+        if open && enter {
+            mem.initial = None;
+            egui::Popup::close_id(ui.ctx(), popup_id);
+        }
+        if open && esc {
+            egui::Popup::close_id(ui.ctx(), popup_id);
+        }
+        let dresp = ui.interact(dice, mem_id.with("dice"), Sense::click());
+        ui.painter().rect_filled(dice, CornerRadius::same(6), if dresp.hovered() { field_strong() } else { field() });
+        paint_icon(ui, dice, "dice", 13.0, text());
+        if dresp.on_hover_text(tr("Shuffle: another texture of the same kind, flipped or turned")).clicked() {
+            shuffle = true;
+        }
+        // the list: this group's textures
+        let mouse = ui.ctx().pointer_hover_pos();
+        let mut any_hover = false;
+        egui::Popup::new(popup_id, ui.ctx().clone(), egui::PopupAnchor::from(fr), ui.layer_id())
+            .open_memory(None)
+            .align(egui::RectAlign::BOTTOM_START)
+            .width(w)
+            .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
+            .show(|ui| {
+                ui.set_width(w - 12.0);
+                egui::ScrollArea::vertical().id_salt(("img-list", lid)).max_height(380.0).auto_shrink([false, true]).show(ui, |ui| {
+                    ui.spacing_mut().item_spacing.y = 1.0;
+                    for r in &group {
+                        let rw = ui.available_width();
+                        let (rect, resp) = ui.allocate_exact_size(vec2(rw, ROW_H), Sense::click());
+                        let sel = mem.initial.as_ref().or(cur.as_ref()).map(|c| c.id == r.id).unwrap_or(false);
+                        let hl = mem.preview.as_deref() == Some(r.id.as_str());
+                        if hl {
+                            ui.painter().rect_filled(rect, CornerRadius::same(6), row_hover());
+                        } else if sel {
+                            ui.painter().rect_filled(rect, CornerRadius::same(6), row_selected());
+                        }
+                        if ui.is_rect_visible(rect) {
+                            let t = Rect::from_min_size(pos2(rect.left() + 4.0, rect.top() + 4.0), vec2(48.0, ROW_H - 8.0));
+                            let tex = thumb_tex(ui, r, &mut budget);
+                            paint_thumb(ui, t, tex.as_ref(), false);
+                            ui.painter().text(pos2(t.right() + 10.0, rect.center().y), egui::Align2::LEFT_CENTER, display_name(r), regular(12.0), text());
+                            if sel {
+                                paint_icon(ui, Rect::from_center_size(pos2(rect.right() - 14.0, rect.center().y), vec2(12.0, 12.0)), "checkmark", 11.0, text());
                             }
                         }
+                        if (hl || (sel && mem.preview.is_none())) && mem.scroll_to {
+                            ui.scroll_to_rect(rect, Some(egui::Align::Center));
+                            mem.scroll_to = false;
+                        }
+                        // hover previews live (unless the keyboard just moved and the mouse hasn't)
+                        if resp.hovered() && (mem.key_mouse.is_none() || mem.key_mouse != mouse) {
+                            mem.key_mouse = None;
+                            any_hover = true;
+                            if mem.preview.as_deref() != Some(r.id.as_str()) {
+                                mem.preview = Some(r.id.clone());
+                                preview = Some(r.clone());
+                            }
+                        }
+                        if resp.clicked() {
+                            pick = Some(r.clone());
+                            mem.initial = None;
+                            egui::Popup::close_id(ui.ctx(), popup_id);
+                        }
                     }
-                    if icon_button(ui, "dice", &tr("Shuffle: another texture of the same kind, flipped or turned"), false, 13.0).clicked() {
-                        shuffle = true;
-                    }
+                    ui.add_space(4.0);
                 });
             });
-        });
-        // the library
-        if lib.is_none() {
-            ui.add_space(6.0);
+        // the pointer left the rows (list still open): back to the starting texture
+        if open && !any_hover && mem.key_mouse.is_none() && mem.preview.is_some() && pick.is_none() && preview.is_none() {
+            mem.preview = None;
+            if let Some(init) = mem.initial.clone() {
+                if cur.as_ref().map(|c| c.id != init.id).unwrap_or(true) {
+                    preview = Some(init);
+                }
+            }
+        }
+    } else {
+        // the built-in textures aren't on this computer yet
+        egui::Frame::new().inner_margin(8).fill(field()).corner_radius(CornerRadius::same(7)).show(ui, |ui| {
+            ui.set_width(ui.available_width());
             match &dl {
                 Download::Running { done, total } => {
                     let mb = |b: u64| b as f64 / 1_000_000.0;
@@ -181,53 +328,25 @@ pub fn image_control(ui: &mut Ui, app: &mut AppState, layer: &LayerNode, key: &s
                     }
                 }
             }
-        } else if let (true, Some(lib)) = (mem.open, &lib) {
-            ui.add_space(6.0);
-            if mem.category.is_empty() || !lib.iter().any(|c| c.id == mem.category) {
-                mem.category = cur.as_ref().and_then(category_of).filter(|c| lib.iter().any(|x| x.id == *c)).unwrap_or_else(|| lib[0].id.clone());
+        });
+    }
+
+    // your own image: its own button so it is never hidden in the list
+    let own = pill_icon_button(ui, "folder", &tr("Use Your Own Image…"), false);
+    if own.on_hover_text(tr("Any image file; it is saved inside presets and projects. You can also drop one here.")).clicked() {
+        if let Some(f) = rfd::FileDialog::new().add_filter(&tr("Images"), &crate::imageio::IMAGE_EXTS).pick_file() {
+            match textures::user_image_from_file(&f) {
+                Ok(r) => pick = Some(r),
+                Err(e) => app.alert(&tr("This image could not be opened."), &e),
             }
-            // categories
-            ui.horizontal_wrapped(|ui| {
-                ui.spacing_mut().item_spacing = vec2(4.0, 4.0);
-                for c in lib.iter() {
-                    let on = c.id == mem.category;
-                    if pill_button(ui, &format!("{} {}", tr(&c.name), c.items.len()), on).clicked() {
-                        mem.category = c.id.clone();
-                    }
-                }
-            });
-            ui.add_space(6.0);
-            let Some(cat) = lib.iter().find(|c| c.id == mem.category) else { return };
-            let w = ui.available_width();
-            let cols = ((w + 6.0) / (64.0 + 6.0)).floor().max(2.0) as usize;
-            let cw = (w - (cols - 1) as f32 * 6.0) / cols as f32;
-            egui::ScrollArea::vertical().id_salt(("img-grid", lid, &mem.category)).max_height(260.0).auto_shrink([false, true]).show(ui, |ui| {
-                for row in cat.items.chunks(cols) {
-                    ui.horizontal(|ui| {
-                        ui.spacing_mut().item_spacing.x = 6.0;
-                        for it in row {
-                            let r = ImageRef::builtin(&it.id, &it.name);
-                            let (rect, resp) = ui.allocate_exact_size(vec2(cw, cw * 0.72), Sense::click());
-                            let sel = cur.as_ref().map(|c| c.id == r.id).unwrap_or(false);
-                            let tex = if ui.is_rect_visible(rect) { thumb_tex(ui, &r, &mut budget) } else { None };
-                            paint_thumb(ui, rect, tex.as_ref(), sel || resp.hovered());
-                            if resp.on_hover_text(display_name(&r)).clicked() {
-                                pick = Some(r);
-                            }
-                        }
-                    });
-                    ui.add_space(6.0);
-                }
-            });
         }
-        ui.label(
-            egui::RichText::new(if hovering_files { tr("Drop to use this image") } else { tr("Drop an image here to use your own") })
-                .font(regular(10.0))
-                .color(if hovering_files { accent_text() } else { text_faint() }),
-        );
-    });
+    }
+    if hovering_files {
+        ui.label(egui::RichText::new(tr("Drop to use this image")).font(regular(10.0)).color(accent_text()));
+    }
+
     // files dropped on this control
-    let rect = resp.response.rect;
+    let rect = Rect::from_min_max(start, pos2(start.x + w, ui.cursor().min.y));
     let dropped: Vec<std::path::PathBuf> = ui.ctx().input(|i| {
         let over = i.pointer.hover_pos().map(|p| rect.contains(p)).unwrap_or(false);
         if over { i.raw.dropped_files.iter().map(|f| f.path().to_path_buf()).collect() } else { vec![] }
@@ -243,6 +362,8 @@ pub fn image_control(ui: &mut Ui, app: &mut AppState, layer: &LayerNode, key: &s
         do_shuffle(app, lid, key, cur.as_ref(), lib.as_deref().map(|v| v.as_slice()));
     }
     if let Some(r) = pick {
+        app.set_param(lid, key, ParamValue::Image(r), false);
+    } else if let Some(r) = preview {
         app.set_param(lid, key, ParamValue::Image(r), false);
     }
     ui.data_mut(|d| d.insert_temp(mem_id, mem));

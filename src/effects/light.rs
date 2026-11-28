@@ -38,7 +38,6 @@ pub fn glow() -> Effect {
         ParamDef::choice("mode", "Blend", &[("screen", "Screen"), ("add", "Add"), ("soft", "Soft Light")], "screen"),
         ParamDef::color("tint", "Tint", Rgba::WHITE),
     ])
-    .depth_bias()
 }
 
 pub fn bloom() -> Effect {
@@ -56,7 +55,6 @@ pub fn bloom() -> Effect {
         s("saturation", "Saturation", 0.0, 200.0, 100.0).step(1.0).unit("%"),
         ParamDef::color("tint", "Tint", Rgba::WHITE),
     ])
-    .depth_bias()
 }
 
 /// Film halation: red-channel driven, added in linear light (white cores stay white, the fringe goes
@@ -102,7 +100,6 @@ pub fn halation() -> Effect {
             ParamDef::color("color", "Outer Color", hex("#FF2A0A")).sec("Color"),
             s("bloom", "Bloom", 0.0, 100.0, 0.0).step(1.0).unit("%").sec("Color"),
         ])
-    .depth_bias()
 }
 
 pub fn trail() -> Effect {
@@ -169,7 +166,6 @@ pub fn trail() -> Effect {
         ParamDef::section_switch("lightsOnly", "Light Trails Only", false),
         s("lightThreshold", "Brightness", 0.0, 100.0, 80.0).step(1.0).unit("%").sec("Light Trails Only"),
     ])
-    .depth_bias()
     .looks(vec![
         look_g("ghosts", "Ghost Copies", "Copies", vals![]),
         look_g("prism", "Prismatic Echo", "Copies", vals!["copies" => 6.0, "distance" => 50.0, "colorMode" => "rainbow", "colorAmount" => 80.0, "blend" => "screen", "opacity" => 55.0, "decay" => 80.0]),

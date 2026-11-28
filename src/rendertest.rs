@@ -25,6 +25,7 @@ pub fn dump_params() {
                 ParamKind::Text(t) => format!("text def '{t}'"),
                 ParamKind::Curves => "curves".into(),
                 ParamKind::Lut => "lut".into(),
+                ParamKind::LrPreset => "lrPreset".into(),
                 ParamKind::Image(r) => format!("image def {}", r.id),
                 ParamKind::Seed => "seed".into(),
                 ParamKind::Wheel(p) => format!("wheel {p}"),
@@ -228,7 +229,43 @@ pub fn run(args: &[String]) {
             }
             continue;
         }
-        let layers = parse_spec(spec);
+        // `xmpsteps=<file>`: the preset's layers added one at a time (for tuning the mapping)
+        if let Some(f) = spec.strip_prefix("xmpsteps=") {
+            let Ok(pr) = crate::lrpreset::read_file(Path::new(f)) else { continue };
+            let all = crate::lrpreset::layers(&pr);
+            for k in 1..=all.len() {
+                let mut v: Vec<_> = all[..k].to_vec();
+                v.reverse();
+                let extras = crate::renderer::Extras::for_render(&src, &CropRect::default(), &v, true);
+                let out = r.render(&v, &tex, 0, false, None, extras);
+                let label = format!("+{}", all[k - 1].effect_id);
+                println!("ok step {label}");
+                sheet.push((label, imageio::read_rgba8(&out), out.width(), out.height()));
+            }
+            continue;
+        }
+        // `xmp=<file>`: a Lightroom preset through the LUT & Presets effect; `xmplayers=<file>`: the
+        // same preset converted to editable layers (both should look the same)
+        let layers = if let Some(f) = spec.strip_prefix("xmp=").or_else(|| spec.strip_prefix("xmplayers=")) {
+            let pr = match crate::lrpreset::read_file(Path::new(f)) {
+                Ok(p) => p,
+                Err(e) => {
+                    println!("error: {e}");
+                    continue;
+                }
+            };
+            if spec.starts_with("xmplayers=") {
+                let mut v = crate::lrpreset::layers(&pr);
+                v.reverse();
+                v
+            } else {
+                let mut p = crate::model::Params::default();
+                p.set("preset", crate::model::ParamValue::Preset(pr));
+                vec![crate::model::LayerNode::effect("lut", None, Some(p))]
+            }
+        } else {
+            parse_spec(spec)
+        };
         let t0 = std::time::Instant::now();
         let extras = crate::renderer::Extras::for_render(&src, &CropRect::default(), &layers, true);
         let out = r.render(&layers, &tex, 0, false, None, extras);
@@ -243,7 +280,11 @@ pub fn run(args: &[String]) {
             }
             println!("neutral-check {spec}: max channel difference = {max_diff}");
         }
-        let name: String = spec.replace(':', "_").replace(',', "_").replace('=', "-").replace('+', "__").chars().take(120).collect();
+        let spec_name = match spec.split_once('=') {
+            Some((k, f)) if k == "xmp" || k == "xmplayers" => format!("{k}-{}", Path::new(f).file_stem().map(|x| x.to_string_lossy().to_string()).unwrap_or_default()),
+            _ => spec.clone(),
+        };
+        let name: String = spec_name.replace(':', "_").replace(',', "_").replace('=', "-").replace('+', "__").chars().take(120).collect();
         let path = out_dir.join(format!("{name}.jpg"));
         if let Ok(b) = imageio::encode(&rgba8, out.width(), out.height(), Format::Jpg, 0.85, false) {
             let _ = std::fs::write(&path, b);
