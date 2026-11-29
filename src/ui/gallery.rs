@@ -496,9 +496,8 @@ pub fn grid(ui: &mut Ui, app: &mut AppState) {
         if let Some(pos) = app.focus.and_then(|f| ids.iter().position(|x| *x == f)) {
             let row = pos / cols;
             let y = PAD + row as f32 * ch;
-            // only when it is off screen
-            let state = egui::scroll_area::State::load(ui.ctx(), ui.id().with("gallery-grid"));
-            let off = state.map(|s| s.clamped_offset().y).unwrap_or(0.0);
+            // only when it is off screen (offset of the last frame)
+            let off: f32 = ui.data(|d| d.get_temp(Id::new("gallery-grid-off"))).unwrap_or(0.0);
             if y < off || y + ch > off + rect.height() {
                 sa = sa.vertical_scroll_offset((y - (rect.height() - ch) / 2.0).max(0.0));
             }
@@ -509,7 +508,7 @@ pub fn grid(ui: &mut Ui, app: &mut AppState) {
     let mut visible: Vec<Uuid> = vec![];
     let focus = app.focus;
     ui.scope_builder(egui::UiBuilder::new().max_rect(rect), |ui| {
-        sa.show_viewport(ui, |ui, vp| {
+        let out = sa.show_viewport(ui, |ui, vp| {
             ui.set_height(total_h);
             ui.set_width(rect.width());
             let origin = ui.min_rect().min;
@@ -558,6 +557,7 @@ pub fn grid(ui: &mut Ui, app: &mut AppState) {
                 }
             }
         });
+        ui.data_mut(|d| d.insert_temp(Id::new("gallery-grid-off"), out.state.clamped_offset().y));
     });
     app.prioritize_import(&visible);
     if let Some((id, m)) = clicked {
@@ -978,20 +978,50 @@ pub fn loupe(ui: &mut Ui, app: &mut AppState) {
 // MARK: - Left panel: album, folders, collections
 
 pub fn left_panel(ui: &mut Ui, app: &mut AppState) {
-    let rect = ui.available_rect_before_wrap();
-    ui.painter().rect_filled(rect, CornerRadius::ZERO, panel_bg());
-    egui::ScrollArea::vertical().id_salt("gallery-left").auto_shrink([false, false]).show(ui, |ui| {
-        ui.add_space(10.0);
+    let full = ui.available_rect_before_wrap();
+    ui.painter().rect_filled(full, CornerRadius::ZERO, panel_bg());
+    // pinned to the bottom: the yellow Import button, then the app name and version
+    const IMPORT_H: f32 = 28.0 + 2.0 * 10.0;
+    let bar = Rect::from_min_max(pos2(full.left(), full.bottom() - VERSION_BAR_H), full.max);
+    let foot = Rect::from_min_max(pos2(full.left(), bar.top() - IMPORT_H), pos2(full.right(), bar.top()));
+    let top = Rect::from_min_max(full.min, pos2(full.right(), foot.top()));
+    ui.scope_builder(egui::UiBuilder::new().max_rect(top), |ui| {
+        ui.set_clip_rect(top);
+        egui::ScrollArea::vertical().id_salt("gallery-left").auto_shrink([false, false]).show(ui, |ui| {
+            ui.add_space(6.0);
+            ui.spacing_mut().item_spacing.y = 0.0;
+            album_card(ui, app);
+            ui.add_space(2.0);
+            folders(ui, app);
+            ui.add_space(2.0);
+            collections(ui, app);
+            ui.add_space(10.0);
+        });
+    });
+    ui.painter().rect_filled(Rect::from_min_size(foot.min, vec2(foot.width(), 1.0)), CornerRadius::ZERO, separator());
+    let br = foot.shrink2(vec2(10.0, 10.0));
+    let resp = ui.interact(br, Id::new("gallery-import"), Sense::click());
+    let bg = if resp.is_pointer_button_down_on() { with_alpha(ACCENT, 0.75) } else if resp.hovered() { with_alpha(ACCENT, 0.92) } else { ACCENT };
+    ui.painter().rect_filled(br, CornerRadius::same(7), bg);
+    let g = ui.painter().layout_job(rich_job(&format!("{}  {}", icon_text("photo.badge.plus"), tr("Import Photos")), semibold(12.0), Color32::BLACK, None));
+    ui.painter().galley(br.center() - g.size() / 2.0, g, Color32::BLACK);
+    if resp.on_hover_text(action_hint("Import a folder (with its subfolders) into the album", Action::Import)).clicked() {
+        app.import_panel();
+    }
+    version_bar(ui, bar);
+}
+
+/// The album: name, counts, All Photographs and the missing photos line.
+fn album_card(ui: &mut Ui, app: &mut AppState) {
+    section_card(ui, |ui| {
         let w = ui.available_width();
-        ui.spacing_mut().item_spacing.y = 2.0;
-        // album card
         let name = app.album_name().unwrap_or_default();
-        let (card, cresp) = ui.allocate_exact_size(vec2(w - 16.0, 52.0), Sense::click());
-        let card = card.translate(vec2(8.0, 0.0));
-        ui.painter().rect_filled(card, CornerRadius::same(9), field());
-        paint_icon(ui, Rect::from_center_size(pos2(card.left() + 20.0, card.center().y), vec2(18.0, 18.0)), "photo.stack", 15.0, accent_text());
-        let g = ui.painter().layout_job(rich_job(&name, semibold(13.0), text(), Some(card.width() - 50.0)));
-        ui.painter().galley(pos2(card.left() + 38.0, card.top() + 9.0), g, text());
+        let (head, hresp) = ui.allocate_exact_size(vec2(w, 50.0), Sense::click());
+        let ir = Rect::from_center_size(pos2(head.left() + 24.0, head.center().y), vec2(30.0, 30.0));
+        ui.painter().rect_filled(ir, CornerRadius::same(8), with_alpha(ACCENT, 0.16));
+        paint_icon(ui, ir, "photo.stack", 15.0, accent_text());
+        let g = ui.painter().layout_job(rich_job(&name, semibold(13.0), text(), Some(w - 60.0)));
+        ui.painter().galley(pos2(head.left() + 48.0, head.top() + 9.0), g, text());
         let total = app.docs.iter().filter(|d| d.master.is_none()).count();
         let copies = app.docs.len() - total;
         let photos = if total == 1 { tr("1 photo") } else { trf("%d photos", &[&total]) };
@@ -1000,10 +1030,10 @@ pub fn left_panel(ui: &mut Ui, app: &mut AppState) {
             1 => format!("{photos} · {}", tr("1 virtual copy")),
             n => format!("{photos} · {}", trf("%d virtual copies", &[&n])),
         };
-        ui.painter().text(pos2(card.left() + 38.0, card.bottom() - 13.0), Align2::LEFT_CENTER, sub, regular(10.5), text_dim());
+        ui.painter().text(pos2(head.left() + 48.0, head.bottom() - 13.0), Align2::LEFT_CENTER, sub, regular(10.5), text_dim());
         let path = app.album.as_ref().map(|a| a.path.clone());
-        let cresp = cresp.on_hover_text(path.as_ref().map(|p| p.display().to_string()).unwrap_or_default());
-        cresp.context_menu(|ui| {
+        let hresp = hresp.on_hover_text(path.as_ref().map(|p| p.display().to_string()).unwrap_or_default());
+        hresp.context_menu(|ui| {
             if let Some(p) = &path {
                 let label = if crate::shortcuts::IS_MAC { tr("Show in Finder") } else { tr("Show in Explorer") };
                 if ui.button(label).clicked() {
@@ -1012,204 +1042,253 @@ pub fn left_panel(ui: &mut Ui, app: &mut AppState) {
                 }
             }
         });
-        ui.add_space(8.0);
-        // sources
+        ui.add_space(2.0);
         let all_sel = app.source_sel == SourceSel::All;
         if source_row(ui, "photo", &tr("All Photographs"), app.docs.len(), all_sel, 0.0, false).clicked() {
             app.set_source(SourceSel::All);
         }
         let missing = app.missing_count();
         if missing > 0 {
-            ui.add_space(2.0);
-            let (r, _) = ui.allocate_exact_size(vec2(w, 20.0), Sense::hover());
-            ui.painter().text(pos2(r.left() + 16.0, r.center().y), Align2::LEFT_CENTER, format!("?  {}", trf("%d photos missing", &[&missing])), regular(10.5), Color32::from_rgb(255, 120, 90));
+            let (r, _) = ui.allocate_exact_size(vec2(w, 22.0), Sense::hover());
+            ui.painter().text(pos2(r.left() + 16.0, r.center().y), Align2::LEFT_CENTER, format!("?  {}", missing_text(missing)), regular(10.5), MISSING);
         }
-        ui.add_space(10.0);
-        folders(ui, app);
-        ui.add_space(10.0);
-        collections(ui, app);
-        ui.add_space(20.0);
+        ui.add_space(6.0);
     });
 }
 
-fn section(ui: &mut Ui, key: &str, title: &str, extra: impl FnOnce(&mut Ui)) -> bool {
-    let collapsed = settings::get().collapsed.iter().any(|c| c == key);
-    let w = ui.available_width();
-    let (r, resp) = ui.allocate_exact_size(vec2(w, 26.0), Sense::click());
-    ui.painter().text(pos2(r.left() + 10.0, r.center().y), Align2::LEFT_CENTER, icon_text(if collapsed { "chevron.right" } else { "chevron.down" }), icon_font(9.0), text_faint());
-    ui.painter().text(pos2(r.left() + 24.0, r.center().y), Align2::LEFT_CENTER, spaced_upper(title), section_font(), text_faint());
-    let er = Rect::from_min_max(pos2(r.right() - 60.0, r.top()), pos2(r.right() - 6.0, r.bottom()));
-    ui.scope_builder(egui::UiBuilder::new().max_rect(er), |ui| {
-        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), extra);
+fn missing_text(n: usize) -> String { if n == 1 { tr("1 photo missing") } else { trf("%d photos missing", &[&n]) } }
+
+const MISSING: Color32 = Color32::from_rgb(255, 120, 90);
+
+/// A collapsible card (Gallery panels): header with chevron, title and optional buttons on the
+/// right; the open / closed state is remembered in the settings.
+fn card(ui: &mut Ui, key: &str, title: &str, extra: impl FnOnce(&mut Ui), body: impl FnOnce(&mut Ui)) {
+    section_card(ui, |ui| {
+        let collapsed = settings::get().collapsed.iter().any(|c| c == key);
+        let w = ui.available_width();
+        let (r, resp) = ui.allocate_exact_size(vec2(w, 32.0), Sense::click());
+        paint_icon(ui, Rect::from_center_size(pos2(r.left() + 14.0, r.center().y), vec2(10.0, 10.0)), if collapsed { "chevron.right" } else { "chevron.down" }, 9.0, text_faint());
+        ui.painter().text(pos2(r.left() + 24.0, r.center().y), Align2::LEFT_CENTER, spaced_upper(title), section_font(), text_dim());
+        let er = Rect::from_min_max(pos2(r.right() - 70.0, r.top()), pos2(r.right() - 6.0, r.bottom()));
+        // a child ui that does not move the layout cursor (the body starts under the header)
+        let mut eui = ui.new_child(egui::UiBuilder::new().max_rect(er).layout(egui::Layout::right_to_left(egui::Align::Center)));
+        extra(&mut eui);
+        if resp.clicked() {
+            let k = key.to_string();
+            settings::update(|s| {
+                if collapsed {
+                    s.collapsed.retain(|c| *c != k);
+                } else {
+                    s.collapsed.push(k);
+                }
+            });
+        }
+        if !collapsed {
+            egui::Frame::new().inner_margin(egui::Margin { left: 0, right: 0, top: 0, bottom: 8 }).show(ui, |ui| {
+                ui.set_width(w);
+                ui.spacing_mut().item_spacing.y = 0.0;
+                body(ui);
+            });
+        }
     });
-    if resp.clicked() {
-        let k = key.to_string();
-        settings::update(|s| {
-            if collapsed {
-                s.collapsed.retain(|c| *c != k);
-            } else {
-                s.collapsed.push(k);
-            }
-        });
-    }
-    !collapsed
 }
 
 fn source_row(ui: &mut Ui, sym: &str, name: &str, count: usize, sel: bool, indent: f32, warn: bool) -> egui::Response {
     let w = ui.available_width();
-    let (r, resp) = ui.allocate_exact_size(vec2(w, 24.0), Sense::click());
-    let row = Rect::from_min_max(pos2(r.left() + 6.0, r.top()), pos2(r.right() - 6.0, r.bottom()));
+    let (r, resp) = ui.allocate_exact_size(vec2(w, 28.0), Sense::click());
+    let row = Rect::from_min_max(pos2(r.left() + 6.0, r.top() + 1.0), pos2(r.right() - 6.0, r.bottom() - 1.0));
     if sel {
         ui.painter().rect_filled(row, CornerRadius::same(6), row_selected());
     } else if resp.hovered() {
         ui.painter().rect_filled(row, CornerRadius::same(6), row_hover());
     }
-    let x = row.left() + 10.0 + indent;
-    paint_icon(ui, Rect::from_center_size(pos2(x + 6.0, r.center().y), vec2(14.0, 14.0)), sym, 12.0, if warn { Color32::from_rgb(255, 120, 90) } else if sel { accent_text() } else { text_dim() });
+    let x = row.left() + 8.0 + indent;
+    paint_icon(ui, Rect::from_center_size(pos2(x + 7.0, r.center().y), vec2(14.0, 14.0)), sym, 12.0, if warn { MISSING } else if sel { accent_text() } else { text_dim() });
     let cg = ui.painter().layout_no_wrap(format!("{count}"), value_font(), text_faint());
-    let maxw = (row.right() - 8.0 - cg.size().x - 8.0 - (x + 18.0)).max(10.0);
-    let g = ui.painter().layout_job(rich_job(name, regular(11.5), if sel { text() } else if warn { Color32::from_rgb(255, 140, 110) } else { text_dim() }, Some(maxw)));
-    ui.painter().galley(pos2(x + 18.0, r.center().y - g.size().y / 2.0), g, text());
-    ui.painter().galley(pos2(row.right() - 8.0 - cg.size().x, r.center().y - cg.size().y / 2.0), cg, text_faint());
+    let maxw = (row.right() - 10.0 - cg.size().x - 8.0 - (x + 22.0)).max(10.0);
+    let g = ui.painter().layout_job(rich_job(name, regular(11.5), if sel { text() } else if warn { MISSING } else { text_dim() }, Some(maxw)));
+    ui.painter().galley(pos2(x + 22.0, r.center().y - g.size().y / 2.0), g, text());
+    ui.painter().galley(pos2(row.right() - 10.0 - cg.size().x, r.center().y - cg.size().y / 2.0), cg, text_faint());
     resp
 }
 
-/// Folders as a tidy tree: the common root is shown once as a breadcrumb, folders inside it nest
-/// under it, missing folders are red with "Locate…" right there.
+/// Folders (1.0.1): the job folder as a header (its name, and the folder it sits in as a subtitle),
+/// the folders with photos under it as a tree with guide lines, counts on the right, and missing
+/// folders in red with a "Locate…" button on the same row.
 fn folders(ui: &mut Ui, app: &mut AppState) {
-    let n = app.folder_counts.len();
-    if !section(ui, "folders", &tr("Folders"), |_| {}) {
-        return;
-    }
-    if n == 0 {
-        hint(ui, &tr("Imported folders show here"));
-        return;
-    }
     let list = app.folder_counts.clone();
-    // common root
-    let mut root: PathBuf = list[0].0.clone();
-    for (p, ..) in &list {
-        while !p.starts_with(&root) {
-            if !root.pop() {
-                break;
-            }
+    card(ui, "folders", &tr("Folders"), |_| {}, |ui| {
+        if list.is_empty() {
+            hint(ui, &tr("Imported folders show here"));
+            return;
         }
-    }
-    let root_name = root.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_else(|| root.display().to_string());
-    let parent = root.parent().map(|p| p.display().to_string()).unwrap_or_default();
-    let w = ui.available_width();
-    let (r, resp) = ui.allocate_exact_size(vec2(w, 34.0), Sense::click());
-    let row = Rect::from_min_max(pos2(r.left() + 6.0, r.top()), pos2(r.right() - 6.0, r.bottom()));
-    let sel = app.source_sel == SourceSel::Folder(root.clone());
-    if sel {
-        ui.painter().rect_filled(row, CornerRadius::same(6), row_selected());
-    } else if resp.hovered() {
-        ui.painter().rect_filled(row, CornerRadius::same(6), row_hover());
-    }
-    paint_icon(ui, Rect::from_center_size(pos2(row.left() + 16.0, row.center().y), vec2(14.0, 14.0)), "folder.fill", 13.0, accent_text());
-    let g = ui.painter().layout_job(rich_job(&root_name, medium(11.5), text(), Some(row.width() - 40.0)));
-    ui.painter().galley(pos2(row.left() + 30.0, row.top() + 4.0), g, text());
-    let g = ui.painter().layout_job(rich_job(&parent, regular(9.5), text_faint(), Some(row.width() - 40.0)));
-    ui.painter().galley(pos2(row.left() + 30.0, row.bottom() - 15.0), g, text_faint());
-    let total: usize = list.iter().map(|x| x.1).sum();
-    let cg = ui.painter().layout_no_wrap(format!("{total}"), value_font(), text_faint());
-    ui.painter().galley(pos2(row.right() - 8.0 - cg.size().x, row.top() + 6.0), cg, text_faint());
-    if resp.on_hover_text(root.display().to_string()).clicked() {
-        app.set_source(SourceSel::Folder(root.clone()));
-    }
-    let single = list.len() == 1;
-    for (p, count, missing) in list {
-        let rel = p.strip_prefix(&root).map(|r| r.to_path_buf()).unwrap_or_default();
-        let depth = rel.components().count();
-        // the root row above already is this folder (only its problems show here)
-        if depth == 0 && (single || missing == 0) {
-            if missing > 0 || single {
-                if missing > 0 {
-                    locate_button(ui, app, &p, 12.0, missing);
+        // common root of every folder
+        let mut root: PathBuf = list[0].0.clone();
+        for (p, ..) in &list {
+            while !p.starts_with(&root) {
+                if !root.pop() {
+                    break;
                 }
-                continue;
             }
         }
-        // the path under the common folder ("CARD 1 › RAW"), one level in
-        let label = if depth == 0 { tr("(photos in this folder)") } else { rel.components().map(|c| c.as_os_str().to_string_lossy().to_string()).collect::<Vec<_>>().join(" › ") };
-        let indent = 12.0;
-        let warn = missing > 0;
-        let sel = app.source_sel == SourceSel::Folder(p.clone());
-        let resp = source_row(ui, if warn { "questionmark" } else { "folder" }, &label, count, sel, indent, warn);
-        let resp = resp.on_hover_text(if warn { format!("{}\n{}", p.display(), trf("%d photos missing · right-click to locate the folder", &[&missing])) } else { p.display().to_string() });
+        let total: usize = list.iter().map(|x| x.1).sum();
+        let missing_total: usize = list.iter().map(|x| x.2).sum();
+        let root_name = root.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_else(|| root.display().to_string());
+        let parent = root.parent().and_then(|p| p.file_name()).map(|n| n.to_string_lossy().to_string()).unwrap_or_else(|| root.parent().map(|p| p.display().to_string()).unwrap_or_default());
+        let w = ui.available_width();
+        let (r, resp) = ui.allocate_exact_size(vec2(w, 42.0), Sense::click());
+        let row = r.shrink2(vec2(6.0, 1.0));
+        let sel = app.source_sel == SourceSel::Folder(root.clone());
+        if sel {
+            ui.painter().rect_filled(row, CornerRadius::same(7), row_selected());
+        } else if resp.hovered() {
+            ui.painter().rect_filled(row, CornerRadius::same(7), row_hover());
+        }
+        let warn_root = list.len() == 1 && missing_total > 0;
+        paint_icon(ui, Rect::from_center_size(pos2(row.left() + 16.0, row.center().y), vec2(16.0, 16.0)), if warn_root { "questionmark" } else { "folder.fill" }, 14.0, if warn_root { MISSING } else { accent_text() });
+        let cg = ui.painter().layout_no_wrap(format!("{total}"), value_font(), text_faint());
+        let tw = row.width() - 44.0 - cg.size().x - 10.0;
+        let g = ui.painter().layout_job(rich_job(&root_name, medium(12.0), if warn_root { MISSING } else { text() }, Some(tw)));
+        ui.painter().galley(pos2(row.left() + 32.0, row.top() + 5.0), g, text());
+        let g = ui.painter().layout_job(rich_job(&parent, regular(10.0), text_faint(), Some(tw)));
+        ui.painter().galley(pos2(row.left() + 32.0, row.bottom() - 17.0), g, text_faint());
+        ui.painter().galley(pos2(row.right() - 10.0 - cg.size().x, row.top() + 8.0), cg, text_faint());
+        let resp = resp.on_hover_text(root.display().to_string());
         if resp.clicked() {
-            app.set_source(SourceSel::Folder(p.clone()));
+            app.set_source(SourceSel::Folder(root.clone()));
         }
-        if warn {
-            locate_button(ui, app, &p, indent, missing);
+        folder_menu(app, &resp, &root, warn_root);
+        if warn_root {
+            locate_row(ui, app, &root, list[0].2, 32.0);
         }
-        resp.context_menu(|ui| {
-            if ui.button(tr("Locate Folder…")).clicked() {
-                app.locate_folder(p.clone());
+        // folders under the root
+        let rows: Vec<(PathBuf, usize, usize, String)> = list
+            .iter()
+            .filter(|(p, ..)| *p != root)
+            .map(|(p, n, m)| {
+                let rel = p.strip_prefix(&root).map(|r| r.to_path_buf()).unwrap_or_default();
+                (p.clone(), *n, *m, rel.components().map(|c| c.as_os_str().to_string_lossy().to_string()).collect::<Vec<_>>().join(" › "))
+            })
+            .collect();
+        // the root's own photos when it also has subfolders
+        let own = list.iter().find(|(p, ..)| *p == root && list.len() > 1).cloned();
+        let n = rows.len() + own.is_some() as usize;
+        let mut i = 0;
+        let start_y = ui.cursor().top();
+        let mut last_mid = start_y;
+        if let Some((p, count, missing)) = own {
+            let resp = tree_row(ui, app, &p, &tr("(photos in this folder)"), count, missing);
+            last_mid = resp.rect.center().y;
+            i += 1;
+        }
+        for (p, count, missing, label) in rows {
+            let resp = tree_row(ui, app, &p, &label, count, missing);
+            last_mid = resp.rect.center().y;
+            i += 1;
+        }
+        // guide line of the tree
+        if n > 0 {
+            let x = r.left() + 22.0;
+            ui.painter().line_segment([pos2(x, start_y - 2.0), pos2(x, last_mid)], Stroke::new(1.0, separator()));
+        }
+        let _ = i;
+    });
+}
+
+fn tree_row(ui: &mut Ui, app: &mut AppState, p: &PathBuf, label: &str, count: usize, missing: usize) -> egui::Response {
+    let warn = missing > 0;
+    let sel = app.source_sel == SourceSel::Folder(p.clone());
+    let resp = source_row(ui, if warn { "questionmark" } else { "folder" }, label, count, sel, 22.0, warn);
+    let x = resp.rect.left() + 22.0;
+    ui.painter().line_segment([pos2(x, resp.rect.center().y), pos2(x + 10.0, resp.rect.center().y)], Stroke::new(1.0, separator()));
+    let resp = resp.on_hover_text(if warn { format!("{}\n{}", p.display(), missing_text(missing)) } else { p.display().to_string() });
+    if resp.clicked() {
+        app.set_source(SourceSel::Folder(p.clone()));
+    }
+    folder_menu(app, &resp, p, warn);
+    if warn {
+        locate_row(ui, app, p, missing, 50.0);
+    }
+    resp
+}
+
+fn folder_menu(app: &mut AppState, resp: &egui::Response, p: &PathBuf, warn: bool) {
+    resp.context_menu(|ui| {
+        if ui.button(tr("Locate Folder…")).clicked() {
+            app.locate_folder(p.clone());
+            ui.close();
+        }
+        if !warn {
+            let label = if crate::shortcuts::IS_MAC { tr("Show in Finder") } else { tr("Show in Explorer") };
+            if ui.button(label).clicked() {
+                let _ = open::that(p);
                 ui.close();
-            }
-            if !warn {
-                let label = if crate::shortcuts::IS_MAC { tr("Show in Finder") } else { tr("Show in Explorer") };
-                if ui.button(label).clicked() {
-                    let _ = open::that(&p);
-                    ui.close();
-                }
             }
             if ui.button(tr("Import New Photos from This Folder")).clicked() {
                 app.import_paths(vec![p.clone()]);
                 ui.close();
             }
-        });
-    }
+        }
+    });
 }
 
-fn locate_button(ui: &mut Ui, app: &mut AppState, p: &std::path::Path, indent: f32, missing: usize) {
+/// Red line under a missing folder: how many are missing and the Locate button.
+fn locate_row(ui: &mut Ui, app: &mut AppState, p: &std::path::Path, missing: usize, indent: f32) {
     let w = ui.available_width();
-    let (r, _) = ui.allocate_exact_size(vec2(w, 24.0), Sense::hover());
-    let br = Rect::from_min_size(pos2(r.left() + 30.0 + indent, r.top() + 2.0), vec2(130.0, 20.0));
+    let (r, _) = ui.allocate_exact_size(vec2(w, 28.0), Sense::hover());
+    ui.painter().text(pos2(r.left() + indent, r.center().y), Align2::LEFT_CENTER, missing_text(missing), regular(10.5), MISSING);
+    let g = ui.painter().layout_no_wrap(tr("Locate Folder…"), semibold(10.5), Color32::BLACK);
+    let br = Rect::from_min_size(pos2(r.right() - 10.0 - g.size().x - 16.0, r.top() + 4.0), vec2(g.size().x + 16.0, 20.0));
     let bresp = ui.interact(br, Id::new(("locate", p)), Sense::click());
-    ui.painter().rect_filled(br, CornerRadius::same(5), if bresp.hovered() { with_alpha(ACCENT, 0.9) } else { with_alpha(ACCENT, 0.75) });
-    ui.painter().text(br.center(), Align2::CENTER_CENTER, tr("Locate Folder…"), medium(10.5), Color32::BLACK);
-    if bresp.on_hover_text(trf("%d photos missing · right-click to locate the folder", &[&missing])).clicked() {
+    ui.painter().rect_filled(br, CornerRadius::same(6), if bresp.hovered() { ACCENT } else { with_alpha(ACCENT, 0.85) });
+    ui.painter().galley(br.center() - g.size() / 2.0, g, Color32::BLACK);
+    if bresp.on_hover_text(tr("Where is this folder now?")).clicked() {
         app.locate_folder(p.to_path_buf());
     }
 }
 
-/// Grey hint text that wraps inside the panel's margins.
+/// Grey hint text that wraps inside the card.
 fn hint(ui: &mut Ui, s: &str) {
     ui.horizontal(|ui| {
         ui.add_space(14.0);
         ui.add(egui::Label::new(egui::RichText::new(s).font(regular(11.0)).color(text_faint())).wrap());
     });
+    ui.add_space(4.0);
 }
 
 fn collections(ui: &mut Ui, app: &mut AppState) {
     let mut add: Option<(Option<Uuid>, bool)> = None;
-    let open = section(ui, "collections", &tr("Collections"), |ui| {
-        let r = icon_button(ui, "plus", "New collection or set", false, 11.0);
-        egui::Popup::menu(&r).show(|ui| {
-            if ui.add(egui::Button::new(tr("New Collection…")).shortcut_text(crate::shortcuts::display(Action::NewCollection))).clicked() {
-                add = Some((None, false));
-                ui.close();
+    let mut body = false;
+    card(
+        ui,
+        "collections",
+        &tr("Collections"),
+        |ui| {
+            let r = icon_button(ui, "plus", "New collection or set", false, 11.0);
+            egui::Popup::menu(&r).show(|ui| {
+                if ui.add(egui::Button::new(tr("New Collection…")).shortcut_text(crate::shortcuts::display(Action::NewCollection))).clicked() {
+                    add = Some((None, false));
+                    ui.close();
+                }
+                if ui.button(tr("New Collection Set…")).clicked() {
+                    add = Some((None, true));
+                    ui.close();
+                }
+            });
+        },
+        |ui| {
+            body = true;
+            if app.collections.is_empty() {
+                hint(ui, &tr("Group photos for a job: + to create, drag photos onto one"));
+                return;
             }
-            if ui.button(tr("New Collection Set…")).clicked() {
-                add = Some((None, true));
-                ui.close();
-            }
-        });
-    });
+            collection_level(ui, app, None, 0);
+        },
+    );
     if let Some((p, s)) = add {
         app.new_collection_prompt(p, s);
     }
-    if !open {
-        return;
-    }
-    if app.collections.is_empty() {
-        hint(ui, &tr("Group photos for a job: + to create, drag photos onto one"));
-        return;
-    }
-    collection_level(ui, app, None, 0);
-    // drop target: the empty space moves a dragged collection to the top level
+    let _ = body;
 }
 
 fn collection_level(ui: &mut Ui, app: &mut AppState, parent: Option<Uuid>, depth: usize) {
@@ -1310,33 +1389,35 @@ pub fn right_panel(ui: &mut Ui, app: &mut AppState) {
     let rect = ui.available_rect_before_wrap();
     ui.painter().rect_filled(rect, CornerRadius::ZERO, panel_bg());
     egui::ScrollArea::vertical().id_salt("gallery-right").auto_shrink([false, false]).show(ui, |ui| {
-        ui.add_space(10.0);
+        ui.add_space(6.0);
+        ui.spacing_mut().item_spacing.y = 0.0;
         let sel: Vec<Uuid> = app.view().iter().filter(|x| app.strip_selection.contains(x)).copied().collect();
         let Some(id) = app.focus else {
-            ui.label(egui::RichText::new(format!("   {}", tr("No photo selected"))).font(regular(11.5)).color(text_faint()));
+            ui.add_space(6.0);
+            hint(ui, &tr("No photo selected"));
             return;
         };
-        // preview of the focused photo
+        // the focused photo with its marks
         app.want_thumb(id);
-        let w = ui.available_width() - 20.0;
-        if let Some(d) = app.slot(id) {
-            let h = w * 0.68;
-            let (r, _) = ui.allocate_exact_size(vec2(w + 20.0, h), Sense::hover());
-            let area = r.shrink2(vec2(10.0, 0.0));
-            ui.painter().rect_filled(area, CornerRadius::same(8), field());
-            if let Some(t) = &d.thumb {
-                let ts = t.size_vec2();
-                let s = ((area.width() - 12.0) / ts.x).min((area.height() - 12.0) / ts.y);
-                ui.painter().image(t.id(), Rect::from_center_size(area.center(), ts * s), Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::WHITE);
+        section_card(ui, |ui| {
+            let w = ui.available_width();
+            if let Some(d) = app.slot(id) {
+                let h = (w * 0.68).max(80.0);
+                let (r, _) = ui.allocate_exact_size(vec2(w, h), Sense::hover());
+                let area = r.shrink(8.0);
+                ui.painter().rect_filled(area, CornerRadius::same(7), field());
+                if let Some(t) = &d.thumb {
+                    let ts = t.size_vec2();
+                    let s = ((area.width() - 10.0) / ts.x).min((area.height() - 10.0) / ts.y);
+                    ui.painter().image(t.id(), Rect::from_center_size(area.center(), ts * s), Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::WHITE);
+                }
             }
-        }
-        ui.add_space(8.0);
-        if sel.len() > 1 {
-            ui.label(egui::RichText::new(format!("   {}", trf("%d photos selected · marks apply to all", &[&sel.len()]))).font(regular(11.0)).color(accent_text()));
-            ui.add_space(4.0);
-        }
-        marks_row(ui, app, id);
-        ui.add_space(10.0);
+            if sel.len() > 1 {
+                hint(ui, &trf("%d photos selected · marks apply to all", &[&sel.len()]));
+            }
+            marks_row(ui, app, id);
+            ui.add_space(8.0);
+        });
         let Some(d) = app.slot(id) else { return };
         let m = d.meta.clone();
         let file_path = d.file_path.clone();
@@ -1347,9 +1428,10 @@ pub fn right_panel(ui: &mut Ui, app: &mut AppState) {
         let edited = d.state.is_edited();
         fn leaves(n: &[crate::model::LayerNode]) -> usize { n.iter().map(|l| if l.is_group { leaves(&l.children) } else { 1 }).sum() }
         let layers = leaves(&d.state.layers);
-        let master = d.master;
+        let copy_name = d.master.map(|_| d.copy_name.clone());
         let colls: Vec<String> = app.collections.iter().filter(|c| app.members.get(&c.id).map(|m| m.contains(&id)).unwrap_or(false)).map(|c| c.name.clone()).collect();
-        if section(ui, "info-file", &tr("File"), |_| {}) {
+        let mut locate = false;
+        card(ui, "info-file", &tr("File"), |_| {}, |ui| {
             info_line(ui, "File Name", &name);
             if let Some(p) = &file_path {
                 info_line(ui, "Folder", &p.parent().map(|x| x.display().to_string()).unwrap_or_default());
@@ -1361,8 +1443,8 @@ pub fn right_panel(ui: &mut Ui, app: &mut AppState) {
             if m.width > 0 {
                 info_line(ui, "Dimensions", &format!("{} × {}  ·  {:.1} MP", m.width, m.height, (m.width as f64 * m.height as f64) / 1e6));
             }
-            if master.is_some() {
-                info_line(ui, "Virtual Copy", &d.copy_name.clone());
+            if let Some(c) = &copy_name {
+                info_line(ui, "Virtual Copy", c);
             }
             if edited {
                 info_line(ui, "Edits", &if layers > 0 { trf("%d layers", &[&layers]) } else { tr("Crop / Canvas") });
@@ -1370,27 +1452,25 @@ pub fn right_panel(ui: &mut Ui, app: &mut AppState) {
             if !colls.is_empty() {
                 info_line(ui, "Collections", &colls.join(", "));
             }
-            if missing {
-                ui.add_space(4.0);
-                ui.horizontal(|ui| {
-                    ui.add_space(12.0);
+            ui.add_space(6.0);
+            ui.horizontal(|ui| {
+                ui.add_space(12.0);
+                if missing {
                     if pill_button(ui, &tr("Locate Photo…"), true).clicked() {
-                        app.locate_photo(id);
+                        locate = true;
                     }
-                });
-            } else if let Some(p) = &file_path {
-                ui.add_space(4.0);
-                ui.horizontal(|ui| {
-                    ui.add_space(12.0);
+                } else if let Some(p) = &file_path {
                     let label = if crate::shortcuts::IS_MAC { tr("Show in Finder") } else { tr("Show in Explorer") };
                     if pill_button(ui, &label, false).clicked() {
                         super::filmstrip::reveal(p);
                     }
-                });
-            }
+                }
+            });
+        });
+        if locate {
+            app.locate_photo(id);
         }
-        ui.add_space(8.0);
-        if section(ui, "info-exif", &tr("Camera"), |_| {}) {
+        card(ui, "info-exif", &tr("Camera"), |_| {}, |ui| {
             if m.taken != 0 {
                 let (y, mo, dd, h, mi, s) = crate::ingest::civil(m.taken);
                 info_line(ui, "Capture Time", &format!("{dd:02}/{mo:02}/{y:04}  {h:02}:{mi:02}:{s:02}"));
@@ -1412,25 +1492,23 @@ pub fn right_panel(ui: &mut Ui, app: &mut AppState) {
                 info_line(ui, "Exposure Bias", &format!("{:+.1} EV", m.bias));
             }
             if m.camera.is_empty() && m.taken == 0 {
-                ui.label(egui::RichText::new(format!("   {}", tr("No camera data"))).font(regular(11.0)).color(text_faint()));
+                hint(ui, &tr("No camera data"));
             }
-        }
-        ui.add_space(8.0);
-        if section(ui, "info-album", &tr("Album"), |_| {}) {
-            let docs = &app.docs;
-            let picks = docs.iter().filter(|d| d.state.flag).count();
-            let rejects = docs.iter().filter(|d| d.state.reject).count();
-            let rated = docs.iter().filter(|d| d.state.rating > 0).count();
-            let edited = docs.iter().filter(|d| d.state.is_edited()).count();
+        });
+        let docs = &app.docs;
+        let picks = docs.iter().filter(|d| d.state.flag).count();
+        let rejects = docs.iter().filter(|d| d.state.reject).count();
+        let rated = docs.iter().filter(|d| d.state.rating > 0).count();
+        let edited_n = docs.iter().filter(|d| d.state.is_edited()).count();
+        card(ui, "info-album", &tr("Album"), |_| {}, |ui| {
             info_line(ui, "Picked photos", &format!("{picks}"));
             info_line(ui, "Rejected photos", &format!("{rejects}"));
             info_line(ui, "Rated photos", &format!("{rated}"));
-            info_line(ui, "Edited photos", &format!("{edited}"));
-        }
-        ui.add_space(16.0);
+            info_line(ui, "Edited photos", &format!("{edited_n}"));
+        });
+        ui.add_space(12.0);
     });
 }
-
 fn info_line(ui: &mut Ui, label: &str, value: &str) {
     let w = ui.available_width();
     let lw = (w * 0.36).clamp(70.0, 110.0);

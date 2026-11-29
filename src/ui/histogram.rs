@@ -30,14 +30,19 @@ const GREEN: Color32 = Color32::from_rgb(70, 200, 90);
 const BLUE: Color32 = Color32::from_rgb(70, 120, 255);
 
 pub fn panel(ui: &mut Ui, app: &mut AppState) {
+    ui.add_space(4.0);
+    section_card(ui, |ui| panel_inner(ui, app));
+}
+
+fn panel_inner(ui: &mut Ui, app: &mut AppState) {
     let st = settings::get();
     let open = st.histogram_open;
     let w = ui.available_width();
     // header
     let (rect, resp) = ui.allocate_exact_size(vec2(w, 30.0), Sense::click());
     let cy = rect.center().y;
-    paint_icon(ui, Rect::from_center_size(pos2(rect.left() + 18.0, cy), vec2(10.0, 10.0)), if open { "chevron.down" } else { "chevron.right" }, 9.0, text_faint());
-    ui.painter().text(pos2(rect.left() + 28.0, cy), Align2::LEFT_CENTER, spaced_upper(&tr("Monitoring")), section_font(), text_dim());
+    paint_icon(ui, Rect::from_center_size(pos2(rect.left() + 14.0, cy), vec2(10.0, 10.0)), if open { "chevron.down" } else { "chevron.right" }, 9.0, text_faint());
+    ui.painter().text(pos2(rect.left() + 24.0, cy), Align2::LEFT_CENTER, spaced_upper(&tr("Monitoring")), section_font(), text_dim());
     if app.show_clipping && st.monitor_tab != "vectorscope" {
         ui.painter().text(pos2(rect.right() - 14.0, cy), Align2::RIGHT_CENTER, tr("Clipping"), semibold(9.5), accent_text());
     }
@@ -46,8 +51,8 @@ pub fn panel(ui: &mut Ui, app: &mut AppState) {
     }
     resp.on_hover_text(action_hint(if open { "Hide monitoring" } else { "Show monitoring" }, Action::ToggleHistogram));
     if open {
-        egui::Frame::new().inner_margin(egui::Margin { left: 14, right: 14, top: 0, bottom: 10 }).show(ui, |ui| {
-            ui.set_width(w - 28.0);
+        egui::Frame::new().inner_margin(egui::Margin { left: 12, right: 12, top: 0, bottom: 10 }).show(ui, |ui| {
+            ui.set_width(w - 24.0);
             tabs(ui, &st.monitor_tab);
             if st.monitor_tab == "vectorscope" {
                 vectorscope(ui, app, st.scope_zoom);
@@ -56,8 +61,6 @@ pub fn panel(ui: &mut Ui, app: &mut AppState) {
             }
         });
     }
-    let (sep, _) = ui.allocate_exact_size(vec2(w, 1.0), Sense::hover());
-    ui.painter().rect_filled(sep, CornerRadius::ZERO, separator());
 }
 
 fn body(ui: &mut Ui, app: &mut AppState, mode: &str) {

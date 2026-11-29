@@ -48,21 +48,34 @@ pub fn filmstrip(ui: &mut Ui, app: &mut AppState) {
         let total_w = ids.len() as f32 * (CW + GAP) + 16.0;
         let avail = ui.available_rect_before_wrap();
         let mut sa = egui::ScrollArea::horizontal().id_salt("filmstrip").auto_shrink([false, false]);
-        if let Some(pos) = app.active_id.and_then(|a| ids.iter().position(|x| *x == a)) {
-            let key = Id::new("filmstrip-last-active");
-            let last: Option<Uuid> = ui.data(|d| d.get_temp(key));
-            if last != app.active_id {
-                ui.data_mut(|d| d.insert_temp(key, app.active_id));
+        // follows the active photo like Lightroom: every change glides the strip so the photo is
+        // centred (clamped at both ends); a far jump goes there at once
+        let follow = Id::new("filmstrip-follow");
+        let (mut last, mut anim): (Option<Uuid>, Option<(f32, f32, f64)>) = ui.data(|d| d.get_temp(follow)).unwrap_or((None, None));
+        let cur_off: f32 = ui.data(|d| d.get_temp(follow.with("off"))).unwrap_or(0.0);
+        let now = ui.input(|i| i.time);
+        if last != app.active_id {
+            last = app.active_id;
+            if let Some(pos) = app.active_id.and_then(|a| ids.iter().position(|x| *x == a)) {
                 let x = 8.0 + pos as f32 * (CW + GAP);
-                let state = egui::scroll_area::State::load(ui.ctx(), ui.id().with("filmstrip"));
-                let off = state.map(|s| s.clamped_offset().x).unwrap_or(0.0);
-                if x < off || x + CW > off + avail.width() {
-                    sa = sa.horizontal_scroll_offset((x - (avail.width() - CW) / 2.0).max(0.0));
-                }
+                let max = (total_w - avail.width()).max(0.0);
+                let target = (x - (avail.width() - CW) / 2.0).clamp(0.0, max);
+                anim = if (target - cur_off).abs() > avail.width() * 3.0 { Some((target, target, now - 1.0)) } else { Some((cur_off, target, now)) };
             }
         }
+        if let Some((from, to, t0)) = anim {
+            let t = ((now - t0) / 0.18).clamp(0.0, 1.0) as f32;
+            let e = 1.0 - (1.0 - t) * (1.0 - t) * (1.0 - t);
+            sa = sa.horizontal_scroll_offset(from + (to - from) * e);
+            if t >= 1.0 {
+                anim = None;
+            } else {
+                ui.ctx().request_repaint();
+            }
+        }
+        ui.data_mut(|d| d.insert_temp(follow, (last, anim)));
         let mut visible = vec![];
-        sa.show_viewport(ui, |ui, vp| {
+        let out = sa.show_viewport(ui, |ui, vp| {
             ui.set_width(total_w);
             ui.set_height(avail.height());
             let origin = ui.min_rect().min;
@@ -74,6 +87,7 @@ pub fn filmstrip(ui: &mut Ui, app: &mut AppState) {
                 cell(ui, app, ids[i], i + 1, r);
             }
         });
+        ui.data_mut(|d| d.insert_temp(follow.with("off"), out.state.clamped_offset().x));
         app.prioritize_import(&visible);
     });
 }

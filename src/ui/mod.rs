@@ -325,10 +325,6 @@ impl EffectorUi {
                     }
                 }
             });
-            let has_album = self.app.has_album();
-            if tool_button(ui, "photo.badge.plus", &format!("{}  {}", tr("Import Photos…"), shortcuts::display(Action::Import)), has_album, false).clicked() {
-                self.app.import_panel();
-            }
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 ui.add_space(8.0);
                 if tool_button(ui, "gearshape", &format!("{}  {}", tr("Settings"), if shortcuts::IS_MAC { "⌘," } else { "Ctrl+," }), true, self.app.show_settings).clicked() {
@@ -1175,6 +1171,18 @@ impl EffectorUi {
     /// Layers on top; when Effects or Presets is open it takes the lower part (split adjustable by
     /// dragging). Effects has priority: it replaces Presets while open, and Presets comes back after.
     fn sidebar(&mut self, ui: &mut Ui) {
+        // app name and version, fixed at the bottom (1.0.1)
+        let full = ui.available_rect_before_wrap();
+        let bar = Rect::from_min_max(pos2(full.left(), full.bottom() - VERSION_BAR_H), full.max);
+        let top = Rect::from_min_max(full.min, pos2(full.right(), bar.top()));
+        ui.scope_builder(egui::UiBuilder::new().max_rect(top), |ui| {
+            ui.set_clip_rect(top);
+            self.sidebar_inner(ui);
+        });
+        version_bar(ui, bar);
+    }
+
+    fn sidebar_inner(&mut self, ui: &mut Ui) {
         let docked = (self.app.show_preset_browser || self.app.show_effect_browser) && self.app.has_image();
         let rect = ui.available_rect_before_wrap();
         if !docked {

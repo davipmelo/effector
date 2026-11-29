@@ -33,6 +33,9 @@ pub const PT_100: &[(&str, &str)] = &[
     ("Photo", "Foto"),
     // import
     ("Import Photos…", "Importar Fotos…"),
+    ("Import Photos", "Importar Fotos"),
+    ("Import a folder (with its subfolders) into the album", "Importar uma pasta (com as subpastas) para o álbum"),
+    ("1 photo missing", "1 foto faltando"),
     ("Import Files…", "Importar Arquivos…"),
     ("Import photos first", "Importe fotos primeiro"),
     ("Looking for photos…", "Procurando fotos…"),

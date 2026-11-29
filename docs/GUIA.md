@@ -8,7 +8,7 @@
 - **Não existe mais "Salvar":** cada mudança vai para o álbum em menos de um segundo.
 
 ## Importar
-- **⇧⌘I** (ou o ícone de foto com **+** na barra de cima) escolhe uma ou mais **pastas**, com as subpastas. **Arquivo › Importar Arquivos…** escolhe arquivos soltos. Arrastar pastas / fotos para a janela e **⌘V** também importam.
+- **⇧⌘I** (ou o botão amarelo **Importar Fotos**, embaixo da barra da esquerda da Galeria) escolhe uma ou mais **pastas**, com as subpastas. **Arquivo › Importar Arquivos…** escolhe arquivos soltos. Arrastar pastas / fotos para a janela e **⌘V** também importam.
 - As fotos aparecem na grade **na hora**. As prévias e os dados da câmera (EXIF) chegam em segundo plano:
   - Em RAW, o app usa o **JPEG embutido** pela câmera, que é rápido.
   - Quando a foto é aberta no Laboratório, a prévia passa a ser a revelação do próprio EFFECTOR.
@@ -57,6 +57,7 @@
 - Numa foto, **Localizar Foto…** faz o mesmo a partir de um arquivo.
 
 ## Laboratório
+- A **filmstrip acompanha** a foto ativa: a cada ← / → ela desliza e deixa a foto no centro, como no Lightroom.
 - É o editor de sempre (layers, efeitos, presets, máscaras, recorte, canvas, export).
 - A foto abre **na hora** com a prévia (já com as edições) enquanto o original carrega em segundo plano. As fotos vizinhas também ficam carregadas, então **← / →** são rápidas.
 - **⇧⌘S**, **⇧⌘C / ⇧⌘V** e **⇧⌘R** sincronizam, copiam / colam e redefinem ajustes nas fotos selecionadas. Colar e redefinir também funcionam na Galeria, pelo clique direito.
@@ -103,7 +104,8 @@
 - **Tab** esconde as barras laterais; **⇧Tab** esconde todos os painéis.
 - **Clique direito fora da imagem** escolhe a cor de fundo da área central: branco, quatro cinzas ou preto (a linha inteira de cada opção é clicável).
 - As duas barras laterais são **redimensionáveis**: arraste a divisória. Duplo clique na divisória volta à largura padrão.
-- Passe o mouse sobre qualquer botão para ver o nome e o atalho.
+- As seções retráteis das barras laterais ficam em **cartões com contorno**, para ver o que pertence a cada seção. O nome do app e a versão ficam fixos embaixo da barra da esquerda.
+- **Passe o mouse sobre qualquer botão para ver o nome e o atalho.
 - O app **reabre o último álbum** ao ser aberto de novo (dá para desligar em Configurações). Configurações, atalhos, favoritos, presets, paletas, degradês e LUTs são sempre salvos.
 
 ## Visualização

@@ -36,6 +36,9 @@ pub fn text_dim() -> Color32 { dyn_(g(0.6, 1.0), g(0.38, 1.0)) }
 pub fn text_faint() -> Color32 { dyn_(g(0.42, 1.0), g(0.55, 1.0)) }
 pub fn track() -> Color32 { dyn_(g(1.0, 0.09), g(0.0, 0.1)) }
 pub fn track_fill() -> Color32 { dyn_(rgb(1.0, 0.733, 0.0, 0.55), rgb(0.95, 0.62, 0.0, 0.7)) }
+/// Sidebar section cards (1.0.1): a faint fill and outline around each collapsible section.
+pub fn card_bg() -> Color32 { dyn_(g(1.0, 0.028), g(1.0, 0.6)) }
+pub fn card_stroke() -> Color32 { dyn_(g(1.0, 0.085), g(0.0, 0.1)) }
 pub fn accent_text() -> Color32 { dyn_(rgb(1.0, 0.76, 0.1, 1.0), rgb(0.75, 0.47, 0.0, 1.0)) }
 
 pub fn with_alpha(c: Color32, a: f32) -> Color32 {

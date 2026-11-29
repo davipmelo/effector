@@ -103,9 +103,47 @@ pub fn header(ui: &mut Ui, title: &str, symbol: Option<&str>) {
     ui.painter().rect_filled(Rect::from_min_size(pos2(rect.left(), rect.bottom() - 1.0), vec2(w, 1.0)), CornerRadius::ZERO, separator());
 }
 
+/// Rounded, outlined card around one sidebar section (1.0.1), so a header and its controls read as
+/// one block. Cards sit 8 pt from the panel edges with a small gap between them.
+pub fn section_card<R>(ui: &mut Ui, add: impl FnOnce(&mut Ui) -> R) -> R {
+    egui::Frame::new()
+        .inner_margin(egui::Margin { left: 8, right: 8, top: 4, bottom: 4 })
+        .show(ui, |ui| {
+            egui::Frame::new()
+                .fill(card_bg())
+                .stroke(Stroke::new(1.0, card_stroke()))
+                .corner_radius(CornerRadius::same(10))
+                .show(ui, |ui| {
+                    ui.set_width(ui.available_width());
+                    add(ui)
+                })
+                .inner
+        })
+        .inner
+}
+
+/// Thin bar fixed at the bottom of the left sidebars with the app name and version.
+pub fn version_bar(ui: &Ui, r: Rect) {
+    ui.painter().rect_filled(r, CornerRadius::ZERO, panel_bg());
+    ui.painter().rect_filled(Rect::from_min_size(r.min, vec2(r.width(), 1.0)), CornerRadius::ZERO, separator());
+    let g = ui.painter().layout_no_wrap("EFFECTOR".into(), semibold(10.5), text_dim());
+    let x = r.left() + 14.0;
+    let gw = g.size().x;
+    ui.painter().galley(pos2(x, r.center().y - g.size().y / 2.0), g, text_dim());
+    ui.painter().text(pos2(x + gw + 8.0, r.center().y), Align2::LEFT_CENTER, format!("v{}", super::VERSION), mono(9.5), text_faint());
+}
+
+pub const VERSION_BAR_H: f32 = 24.0;
+
 /// Collapsible section with uppercase title, optional colour dot and a trailing switch.
 /// Returns (section open, switch change).
 pub fn panel_section(
+    ui: &mut Ui, id: Id, title: &str, dot: Option<Color32>, switch: Option<bool>, add: impl FnOnce(&mut Ui),
+) -> Option<bool> {
+    section_card(ui, |ui| panel_section_inner(ui, id, title, dot, switch, add))
+}
+
+fn panel_section_inner(
     ui: &mut Ui, id: Id, title: &str, dot: Option<Color32>, switch: Option<bool>, add: impl FnOnce(&mut Ui),
 ) -> Option<bool> {
     let open_id = id.with("open");
@@ -115,9 +153,9 @@ pub fn panel_section(
     let mut switch_change = None;
     // header
     let cy = rect.center().y;
-    let chev = Rect::from_center_size(pos2(rect.left() + 18.0, cy), vec2(10.0, 10.0));
+    let chev = Rect::from_center_size(pos2(rect.left() + 14.0, cy), vec2(10.0, 10.0));
     paint_icon(ui, chev, if open { "chevron.down" } else { "chevron.right" }, 9.0, text_faint());
-    let mut x = rect.left() + 28.0;
+    let mut x = rect.left() + 24.0;
     if let Some(c) = dot {
         ui.painter().circle_filled(pos2(x + 4.5, cy), 4.5, c);
         ui.painter().circle_stroke(pos2(x + 4.5, cy), 4.5, Stroke::new(0.5, Color32::from_black_alpha(64)));
@@ -126,7 +164,7 @@ pub fn panel_section(
     let t = spaced_upper(&tr(title));
     ui.painter().text(pos2(x, cy), Align2::LEFT_CENTER, t, section_font(), text_dim());
     if let Some(on) = switch {
-        let sr = Rect::from_center_size(pos2(rect.right() - 30.0, cy), vec2(26.0, 15.0));
+        let sr = Rect::from_center_size(pos2(rect.right() - 24.0, cy), vec2(26.0, 15.0));
         let sresp = ui.interact(sr, id.with("switch"), Sense::click());
         paint_switch(ui, sr, on, sresp.hovered());
         if sresp.clicked() {
@@ -141,9 +179,9 @@ pub fn panel_section(
     resp.on_hover_text(if open { tr("Collapse section") } else { tr("Expand section") });
     if open {
         let enabled = switch.unwrap_or(true);
-        egui::Frame::new().inner_margin(egui::Margin { left: 14, right: 14, top: 0, bottom: 14 }).show(ui, |ui| {
+        egui::Frame::new().inner_margin(egui::Margin { left: 12, right: 12, top: 0, bottom: 12 }).show(ui, |ui| {
             ui.spacing_mut().item_spacing.y = 10.0;
-            ui.set_width(w - 28.0);
+            ui.set_width(w - 24.0);
             if enabled {
                 add(ui);
             } else {
@@ -154,8 +192,6 @@ pub fn panel_section(
             }
         });
     }
-    let (sep, _) = ui.allocate_exact_size(vec2(w, 1.0), Sense::hover());
-    ui.painter().rect_filled(sep, CornerRadius::ZERO, separator());
     switch_change
 }
 

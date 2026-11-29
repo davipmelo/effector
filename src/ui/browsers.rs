@@ -129,9 +129,7 @@ pub fn effect_browser(ui: &mut Ui, app: &mut AppState) {
         app.show_effect_browser = false;
         app.set_preview_layers(None);
     }
-    let hint = keys_hint(&tr("Hover to preview · click to add · ⎋ close"));
-    let footer_h = browser_footer_height(ui, &hint);
-    let avail_h = ui.available_height() - footer_h;
+    let avail_h = ui.available_height();
     egui::ScrollArea::vertical().id_salt("browser-scroll").max_height(avail_h).auto_shrink([false, false]).show(ui, |ui| {
         egui::Frame::new().inner_margin(egui::Margin { left: 10, right: 10, top: 0, bottom: 14 }).show(ui, |ui| {
             for cat in Category::ALL {
@@ -200,7 +198,6 @@ pub fn effect_browser(ui: &mut Ui, app: &mut AppState) {
             }
         });
     });
-    browser_footer(ui, &hint);
     // the pointer left the cards (still inside the panel): back to the real image
     if !any_hovered && !mem.kb_nav && mem.highlight.is_some() {
         mem.highlight = None;
