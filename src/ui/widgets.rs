@@ -126,11 +126,14 @@ pub fn section_card<R>(ui: &mut Ui, add: impl FnOnce(&mut Ui) -> R) -> R {
 pub fn version_bar(ui: &Ui, r: Rect) {
     ui.painter().rect_filled(r, CornerRadius::ZERO, panel_bg());
     ui.painter().rect_filled(Rect::from_min_size(r.min, vec2(r.width(), 1.0)), CornerRadius::ZERO, separator());
+    // name + version centred as one line
     let g = ui.painter().layout_no_wrap("EFFECTOR".into(), semibold(10.5), text_dim());
-    let x = r.left() + 14.0;
+    let v = ui.painter().layout_no_wrap(format!("v{}", super::VERSION), mono(9.5), text_faint());
+    let total = g.size().x + 8.0 + v.size().x;
+    let x = r.center().x - total / 2.0;
     let gw = g.size().x;
     ui.painter().galley(pos2(x, r.center().y - g.size().y / 2.0), g, text_dim());
-    ui.painter().text(pos2(x + gw + 8.0, r.center().y), Align2::LEFT_CENTER, format!("v{}", super::VERSION), mono(9.5), text_faint());
+    ui.painter().galley(pos2(x + gw + 8.0, r.center().y - v.size().y / 2.0), v, text_faint());
 }
 
 pub const VERSION_BAR_H: f32 = 24.0;
