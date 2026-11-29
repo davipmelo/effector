@@ -206,6 +206,11 @@ pub fn from_rgba8(rgba: Vec<u8>, w: usize, h: usize, file_name: &str) -> SourceI
     }
 }
 
+/// Pixels without an "original file" (cached previews rendered with a photo's edits).
+pub fn from_rgba8_light(rgba: Vec<u8>, w: usize, h: usize, file_name: &str) -> SourceImage {
+    SourceImage { pixels: Pixels::Rgba8(rgba), width: w, height: h, data: Arc::new(vec![]), file_name: file_name.into(), id: uuid::Uuid::new_v4(), has_alpha: false, kind: "JPEG".into() }
+}
+
 // MARK: - Export
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize, Default)]

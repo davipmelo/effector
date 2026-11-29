@@ -160,18 +160,20 @@ impl KeyCombo {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Action {
-    Open, Save, SaveAs, Export, CopyResult, Paste, Undo, Redo,
+    Open, NewAlbum, Import, Export, CopyResult, Paste, Undo, Redo,
     CommandPalette, AddEffect, BeforeAfter, Crop,
     Group, Ungroup, Duplicate, Delete, ToggleVisibility, MoveUp, MoveDown,
     PrevImage, NextImage, Filmstrip, SyncSettings, CloseImage,
     ZoomIn, ZoomOut, ZoomFit, Zoom100, Present, Compare, Randomize, CopyLayers, PasteLayers, ShowLayers, ShowPresets,
     CopySettings, PasteSettings, ResetSettings, TogglePanels, ToggleAllPanels, SelectAll, Deselect,
     ShowClipping, ToggleHistogram, ToolEdit, ToolCanvas, ToolMasks, MaskBrush, MaskLinear, MaskRadial, MaskSubject, MaskBackground, MaskLuminance, FlagPick, Unflag, Rate0, Rate1, Rate2, Rate3, Rate4, Rate5,
+    GridView, LoupeView, LabModule, FlagReject, LabelRed, LabelYellow, LabelGreen, LabelBlue, LabelPurple, VirtualCopy, NewCollection,
+    ToggleFilterBar, ThumbBigger, ThumbSmaller, ShowInExplorer,
 }
 
 impl Action {
-    pub const ALL: [Action; 61] = [
-        Action::Open, Action::Save, Action::SaveAs, Action::Export, Action::CopyResult, Action::Paste, Action::Undo, Action::Redo,
+    pub const ALL: [Action; 76] = [
+        Action::Open, Action::NewAlbum, Action::Import, Action::Export, Action::CopyResult, Action::Paste, Action::Undo, Action::Redo,
         Action::CommandPalette, Action::AddEffect, Action::BeforeAfter, Action::Crop, Action::Group, Action::Ungroup, Action::Duplicate,
         Action::Delete, Action::ToggleVisibility, Action::MoveUp, Action::MoveDown, Action::PrevImage, Action::NextImage,
         Action::Filmstrip, Action::SyncSettings, Action::CloseImage, Action::ZoomIn, Action::ZoomOut, Action::ZoomFit, Action::Zoom100,
@@ -181,13 +183,16 @@ impl Action {
         Action::ToolEdit, Action::ToolCanvas, Action::ToolMasks, Action::MaskBrush, Action::MaskLinear, Action::MaskRadial,
         Action::MaskSubject, Action::MaskBackground, Action::MaskLuminance,
         Action::FlagPick, Action::Unflag, Action::Rate0, Action::Rate1, Action::Rate2, Action::Rate3, Action::Rate4, Action::Rate5,
+        Action::GridView, Action::LoupeView, Action::LabModule, Action::FlagReject, Action::LabelRed, Action::LabelYellow, Action::LabelGreen,
+        Action::LabelBlue, Action::LabelPurple, Action::VirtualCopy, Action::NewCollection, Action::ToggleFilterBar, Action::ThumbBigger,
+        Action::ThumbSmaller, Action::ShowInExplorer,
     ];
 
     /// Stable id (same raw values as the macOS app).
     pub fn id(&self) -> &'static str {
         use Action::*;
         match self {
-            Open => "open", Save => "save", SaveAs => "saveAs", Export => "export", CopyResult => "copyResult", Paste => "paste",
+            Open => "openAlbum", NewAlbum => "newAlbum", Import => "import", Export => "export", CopyResult => "copyResult", Paste => "paste",
             Undo => "undo", Redo => "redo", CommandPalette => "commandPalette", AddEffect => "addEffect", BeforeAfter => "beforeAfter",
             Crop => "crop", Group => "group", Ungroup => "ungroup", Duplicate => "duplicate", Delete => "delete",
             ToggleVisibility => "toggleVisibility", MoveUp => "moveUp", MoveDown => "moveDown", PrevImage => "prevImage",
@@ -200,15 +205,20 @@ impl Action {
             ShowClipping => "showClipping", ToggleHistogram => "toggleHistogram", ToolEdit => "toolEdit",
             ToolCanvas => "toolCanvas", ToolMasks => "toolMasks", MaskBrush => "maskBrush", MaskLinear => "maskLinear",
             MaskRadial => "maskRadial", MaskSubject => "maskSubject", MaskBackground => "maskBackground", MaskLuminance => "maskLuminance", FlagPick => "flagPick", Unflag => "unflag", Rate0 => "rate0", Rate1 => "rate1", Rate2 => "rate2", Rate3 => "rate3", Rate4 => "rate4", Rate5 => "rate5",
+            GridView => "gridView", LoupeView => "loupeView", LabModule => "labModule", FlagReject => "flagReject",
+            LabelRed => "labelRed", LabelYellow => "labelYellow", LabelGreen => "labelGreen", LabelBlue => "labelBlue",
+            LabelPurple => "labelPurple", VirtualCopy => "virtualCopy", NewCollection => "newCollection",
+            ToggleFilterBar => "toggleFilterBar", ThumbBigger => "thumbBigger", ThumbSmaller => "thumbSmaller",
+            ShowInExplorer => "showInExplorer",
         }
     }
 
     pub fn label(&self) -> &'static str {
         use Action::*;
         match self {
-            Open => "Open…",
-            Save => "Save Project",
-            SaveAs => "Save Project As…",
+            Open => "Open Album…",
+            NewAlbum => "New Album…",
+            Import => "Import Photos…",
             Export => "Export Image…",
             CopyResult => "Copy Result",
             Paste => "Paste Image",
@@ -234,7 +244,7 @@ impl Action {
             NextImage => "Next Image",
             Filmstrip => "Show / Hide Filmstrip",
             SyncSettings => "Sync Settings to Selected Images",
-            CloseImage => "Close Image",
+            CloseImage => "Remove from Album",
             Compare => "Split Before / After",
             Randomize => "Randomize Layer Settings",
             CopyLayers => "Copy Layers",
@@ -267,6 +277,21 @@ impl Action {
             Rate3 => "3 Stars",
             Rate4 => "4 Stars",
             Rate5 => "5 Stars",
+            GridView => "Grid",
+            LoupeView => "Loupe",
+            LabModule => "Lab",
+            FlagReject => "Reject Photo",
+            LabelRed => "Red Label",
+            LabelYellow => "Yellow Label",
+            LabelGreen => "Green Label",
+            LabelBlue => "Blue Label",
+            LabelPurple => "Purple Label",
+            VirtualCopy => "Create Virtual Copy",
+            NewCollection => "New Collection…",
+            ToggleFilterBar => "Show / Hide Filter Bar",
+            ThumbBigger => "Larger Thumbnails",
+            ThumbSmaller => "Smaller Thumbnails",
+            ShowInExplorer => if IS_MAC { "Show in Finder" } else { "Show in Explorer" },
         }
     }
 
@@ -275,9 +300,10 @@ impl Action {
         let k = |key: &str, cmd: bool, shift: bool, opt: bool| Some(KeyCombo::new(key, cmd, shift, opt));
         // Lightroom Classic where it has the same function, Photoshop for layer commands.
         match self {
+            // Lightroom Classic: ⌘O opens a catalog, ⇧⌘I imports
             Open => k("o", true, false, false),
-            Save => k("s", true, false, false),
-            SaveAs => k("s", true, false, true),
+            NewAlbum => k("n", true, true, false),
+            Import => k("i", true, true, false),
             Export => k("e", true, true, false),
             CopyResult => k("c", true, true, true),
             Paste => k("v", true, false, false),
@@ -303,7 +329,8 @@ impl Action {
             NextImage => k("right", false, false, false),
             Filmstrip => k("f6", false, false, false),
             SyncSettings => k("s", true, true, false),
-            CloseImage => k("w", true, false, false),
+            // Lightroom: Delete removes the photo (handled in the Gallery); no default here
+            CloseImage => None,
             Compare => k("y", false, false, false),
             Randomize => k("r", false, true, false),
             CopyLayers => k("c", true, false, true),
@@ -319,7 +346,8 @@ impl Action {
             Deselect => k("d", true, false, false),
             ShowClipping => k("j", false, false, false),
             ToggleHistogram => k("h", true, true, false),
-            ToolEdit => k("e", false, false, false),
+            // E is the Loupe (Lightroom Classic); D in the Lab goes back to Edit
+            ToolEdit => None,
             ToolCanvas => k("b", false, true, false),
             ToolMasks => k("w", false, true, false),
             // Lightroom Classic: K brush, M linear, ⇧M radial (subject / background have no LR default)
@@ -339,7 +367,35 @@ impl Action {
             Rate3 => k("3", false, false, false),
             Rate4 => k("4", false, false, false),
             Rate5 => k("5", false, false, false),
+            // Lightroom Classic: G grid, E loupe, D develop, X reject, 6–9 color labels, ⌘' virtual copy,
+            // ⌘N new collection, \ filter bar, = / - thumbnail size, ⌘R show in Explorer / Finder
+            GridView => k("g", false, false, false),
+            LoupeView => k("e", false, false, false),
+            LabModule => k("d", false, false, false),
+            FlagReject => k("x", false, false, false),
+            LabelRed => k("6", false, false, false),
+            LabelYellow => k("7", false, false, false),
+            LabelGreen => k("8", false, false, false),
+            LabelBlue => k("9", false, false, false),
+            LabelPurple => None,
+            VirtualCopy => k("'", true, false, false),
+            NewCollection => k("n", true, false, false),
+            ToggleFilterBar => k("\\", false, false, false),
+            ThumbBigger => k("=", false, false, false),
+            ThumbSmaller => k("-", false, false, false),
+            ShowInExplorer => k("r", true, false, false),
         }
+    }
+
+    /// Commands of the Lab (layers, zoom, tools, masks) that do nothing in the Gallery.
+    pub fn lab_only(&self) -> bool {
+        use Action::*;
+        matches!(
+            self,
+            CommandPalette | AddEffect | BeforeAfter | Crop | Group | Ungroup | Duplicate | ToggleVisibility | MoveUp | MoveDown | ZoomIn | ZoomOut
+                | ZoomFit | Zoom100 | Present | Compare | Randomize | CopyLayers | PasteLayers | ShowLayers | ShowPresets | ShowClipping | ToolEdit
+                | ToolCanvas | ToolMasks | MaskBrush | MaskLinear | MaskRadial | MaskSubject | MaskBackground | MaskLuminance | CopyResult
+        )
     }
 
     /// Standard text-editing shortcuts that must reach text fields while typing.

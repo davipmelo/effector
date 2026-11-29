@@ -327,7 +327,8 @@ impl ExportSettings {
 /// One image to export.
 pub struct Job {
     pub name: String,
-    pub data: Arc<Vec<u8>>,
+    /// Original file bytes when already in memory (else the file is read from `file_path`).
+    pub data: Option<Arc<Vec<u8>>>,
     pub source: Option<Arc<SourceImage>>,
     pub state: DocumentState,
     pub file_path: Option<PathBuf>,
@@ -443,18 +444,37 @@ pub fn run(s: &ExportSettings, jobs: Vec<Job>, planned: Vec<Planned>, existing: 
     let mut written: Vec<PathBuf> = vec![];
     let mut skipped = 0;
     let now = local_now();
+    // the originals are read and decoded one photo ahead on another thread while the GPU renders
+    // the current one (RAW decoding is the slow part of a big export)
+    let (dtx, drx) = std::sync::mpsc::sync_channel::<Result<Arc<SourceImage>, String>>(1);
+    let loads: Vec<(Option<Arc<SourceImage>>, Option<Arc<Vec<u8>>>, Option<PathBuf>, String)> =
+        planned.iter().map(|p| { let j = &jobs[p.job]; (j.source.clone(), j.data.clone(), j.file_path.clone(), j.name.clone()) }).collect();
+    std::thread::spawn(move || {
+        for (source, data, path, name) in loads {
+            let r = match source {
+                Some(s) => Ok(s),
+                None => (|| {
+                    let data = match data {
+                        Some(d) => d,
+                        None => Arc::new(std::fs::read(path.as_ref().ok_or_else(|| crate::l10n::tr("The original file is missing"))?).map_err(|e| e.to_string())?),
+                    };
+                    SourceImage::load_data(data, &name).map(Arc::new)
+                })(),
+            };
+            if dtx.send(r).is_err() {
+                return;
+            }
+        }
+    });
     for p in planned {
         let j = &jobs[p.job];
-        let src = match &j.source {
-            Some(s) => s.clone(),
-            None => match SourceImage::load_data(j.data.clone(), &j.name) {
-                Ok(s) => Arc::new(s),
-                Err(e) => {
-                    failed.push(format!("{}: {e}", j.name));
-                    progress.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-                    continue;
-                }
-            },
+        let src = match drx.recv().unwrap_or_else(|_| Err("decode stopped".into())) {
+            Ok(s) => s,
+            Err(e) => {
+                failed.push(format!("{}: {e}", j.name));
+                progress.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                continue;
+            }
         };
         let full = if j.full_size.0 == 0 { full_size(&src, &j.state) } else { j.full_size };
         let mut path = p.path.clone();

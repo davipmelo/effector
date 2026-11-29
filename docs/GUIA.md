@@ -1,13 +1,66 @@
 # EFFECTOR: Guia Rápido
 
-## Abrir imagens
-- **⌘O** (pode escolher várias), arrastar arquivos para a janela ou **⌘V** para colar. Cada imagem entra na **filmstrip** embaixo da tela, com os próprios efeitos, recorte, canvas e histórico de desfazer.
-- **← / →** trocam de imagem. **F6** mostra ou esconde a filmstrip. **⌘W** fecha a imagem atual. A rodinha do mouse (sem Shift) rola a filmstrip.
-- **⌫ (Delete)**: com fotos selecionadas na filmstrip (último clique nela), fecha essas fotos; pergunta antes se tiverem alterações. Fora da filmstrip, exclui os layers selecionados.
-- **Bandeiras e estrelas** (como no Lightroom): **P** marca a bandeira, **U** tira; **1–5** dão estrelas e **0** tira. Vale para a foto aberta ou para todas as selecionadas na filmstrip. A **barra de filtros** logo acima da filmstrip mostra só as fotos **com** ou **sem bandeira** e/ou com estrelas **≤ < = > ≥** à estrela escolhida (clique na comparação para trocar). Com vários filtros, a foto precisa passar em todos. **← / →** só passam pelas fotos que aparecem.
-- Na filmstrip: clique abre; **⌘-clique** ou **⇧-clique** seleciona várias. O botão **⟳** (ou **⇧⌘S**, como no Lightroom) **sincroniza** os ajustes da imagem ativa nas selecionadas (layers — substituindo ou por cima —, recorte e canvas). Clique direito: copiar/colar ajustes, limpar, mostrar no Finder, fechar. **⇧⌘C / ⇧⌘V** copiam e colam os ajustes, **⇧⌘R** redefine, **⌘A** (depois de clicar na filmstrip) seleciona todas.
-- **Exportar** com várias imagens: escolha "Esta imagem", "Selecionadas" ou "Todas"; cada uma sai com os próprios efeitos, com o nome montado pelo modelo de nomes do export.
-- Formatos aceitos: JPG, PNG, HEIC, TIFF, RAW (CR3, ARW, NEF, DNG…) e projetos `.effector`.
+## Álbuns (1.0)
+- Você sempre trabalha **dentro de um álbum** (como um catálogo do Lightroom), um por job. O álbum é um arquivo `.album` que **aponta** para as fotos: elas ficam onde estão. Ele guarda as edições, o histórico de desfazer, bandeiras, estrelas, rótulos, cópias virtuais e coleções.
+- **Novo Álbum** (⇧⌘N) e **Abrir Álbum** (⌘O) ficam no botão com o nome do álbum, no canto de cima à esquerda, com os **recentes**. Ao abrir o app, o último álbum volta sozinho.
+- **Sugestão de organização:** `JOB/00 - BRUTAS`, `JOB/01 - CATALOGO/JOB.album`, `JOB/02 - EDITADAS`. As fotos dentro (ou ao lado) da pasta do álbum são guardadas com **caminho relativo**: copie a pasta do job inteira para um SSD e abra o álbum de lá, sem relinkar nada.
+- Ao lado do álbum ficam `NOME Previews` (prévias leves; dá para apagar, elas são refeitas) e `NOME Backups` (uma cópia do álbum por dia de uso, as 6 últimas).
+- **Não existe mais "Salvar":** cada mudança vai para o álbum em menos de um segundo.
+
+## Importar
+- **⇧⌘I** (ou o ícone de foto com **+** na barra de cima) escolhe uma ou mais **pastas**, com as subpastas. **Arquivo › Importar Arquivos…** escolhe arquivos soltos. Arrastar pastas / fotos para a janela e **⌘V** também importam.
+- As fotos aparecem na grade **na hora**. As prévias e os dados da câmera (EXIF) chegam em segundo plano:
+  - Em RAW, o app usa o **JPEG embutido** pela câmera, que é rápido.
+  - Quando a foto é aberta no Laboratório, a prévia passa a ser a revelação do próprio EFFECTOR.
+  - Dá para continuar trabalhando enquanto importa. O contador fica na barra da Galeria, e o que está na tela é importado primeiro.
+- Arquivos `._*` do Mac, `.DS_Store` e `Thumbs.db` são ignorados. Fotos que já estão no álbum não entram de novo.
+
+## Galeria
+- **G** abre a **grade**, **E** a **lupa** (uma foto grande) e **D** o **Laboratório**, como Biblioteca / Revelação no Lightroom Classic. As abas **Galeria | Laboratório** ficam no centro da barra de cima.
+- **Grade:**
+  - O tamanho das miniaturas muda no controle à direita, com **= / -** ou com **⌘ + rolagem**.
+  - Clique seleciona, **⌘-clique** / **⇧-clique** selecionam várias, duplo clique (ou **Enter**) abre a lupa.
+  - As setas andam pela grade (**⇧** + setas aumenta a seleção).
+  - O botão **ⓘ** mostra o nome e os ajustes da câmera embaixo das fotos.
+- **Lupa:**
+  - **← / →** passam as fotos (as vizinhas já ficam carregadas).
+  - **Clique**, **Z** ou **Espaço** dão zoom de **100%** no ponto clicado, com a imagem em tamanho real (do JPEG embutido no RAW) para conferir o foco. Arraste para mover.
+  - **⎋** volta para a grade.
+- **Ordenar** (barra da Galeria): data de captura (padrão), nome do arquivo, ordem de importação, estrelas, bandeira, rótulo de cor, câmera, lente, tipo de arquivo ou edição. A seta ao lado inverte a ordem.
+- **Marcar** (vale para a foto ou para todas as selecionadas):
+  - **P** bandeira, **X** rejeitar, **U** tira.
+  - **1–5** estrelas, **0** tira.
+  - **6 / 7 / 8 / 9** rótulos vermelho / amarelo / verde / azul. Apertar de novo tira. O roxo fica no menu.
+  - **Com o Caps Lock ligado, a próxima foto vem sozinha** depois de cada marcação (avanço automático, como no Lightroom). O aviso "Avanço automático" aparece na barra.
+- **Barra de filtros** (**\\** mostra / esconde):
+  - Busca por texto (nome, câmera, lente, pasta).
+  - **Com bandeira / sem bandeira / rejeitadas**, estrelas com **≤ < = > ≥**, rótulos de cor, só editadas, só cópias virtuais.
+  - **Metadados**: quatro colunas, como no filtro da Biblioteca do Lightroom. Os campos são Data (ano › mês › dia), Câmera, Lente, Orientação (horizontal / vertical), Distância focal, ISO, Abertura, Velocidade, Tipo de arquivo e Rótulo. O título de cada coluna troca o campo.
+  - Clique num valor para filtrar, **⌘-clique** soma valores. Cada coluna conta as fotos que as colunas da esquerda deixaram passar.
+- **O filtro vale também no Laboratório**: a filmstrip e **← / →** só passam pelas fotos filtradas. Exemplo: marque as escolhidas com **P** na Galeria, ligue o filtro de bandeira e vá para o Laboratório com **D**.
+- **Painel da esquerda**: o álbum, **Todas as Fotos**, **Pastas** (com a pasta comum no topo) e **Coleções**.
+- **Painel da direita**: a foto, os botões de bandeira / estrelas / rótulo, o arquivo (pasta, tamanho, dimensões), a câmera (data, câmera, lente, exposição, distância focal) e os números do álbum.
+- **Clique direito numa foto**: abrir no Laboratório, bandeira, estrelas, rótulo, cópia virtual, adicionar à coleção, colar / redefinir ajustes, mostrar no Explorer / Finder e **Remover do Álbum** (os arquivos continuam no disco). **⌫** também remove as selecionadas, perguntando antes.
+
+## Coleções
+- **+** ao lado de **Coleções** cria uma **coleção** ou um **conjunto de coleções** (uma pasta de coleções). **⌘N** cria uma coleção já com as fotos selecionadas.
+- **Arraste fotos** da grade para uma coleção.
+- Clique direito numa coleção: adicionar as selecionadas, renomear, mover para um conjunto, excluir (as fotos ficam no álbum). Arraste uma coleção para cima de um conjunto para guardá-la lá.
+- Com uma coleção aberta, o clique direito numa foto tem **Tirar Desta Coleção**.
+
+## Cópias virtuais
+- **⌘'** cria uma **cópia virtual** da foto (ou das selecionadas): a mesma foto, com uma edição própria, sem duplicar o arquivo. Ela aparece ao lado da original, com o ícone de duas folhas. Exemplo: uma versão colorida e uma em preto e branco.
+- Clique direito › **Renomear Cópia Virtual**.
+
+## Fotos fora do lugar
+- Se as fotos mudarem de lugar, elas aparecem com **?**, e a pasta fica vermelha em **Pastas** com o botão **Localizar Pasta…**. Aponte a pasta nova e todas as fotos dela voltam: primeiro pelo mesmo caminho, depois pelo nome em qualquer subpasta.
+- Numa foto, **Localizar Foto…** faz o mesmo a partir de um arquivo.
+
+## Laboratório
+- É o editor de sempre (layers, efeitos, presets, máscaras, recorte, canvas, export).
+- A foto abre **na hora** com a prévia (já com as edições) enquanto o original carrega em segundo plano. As fotos vizinhas também ficam carregadas, então **← / →** são rápidas.
+- **⇧⌘S**, **⇧⌘C / ⇧⌘V** e **⇧⌘R** sincronizam, copiam / colam e redefinem ajustes nas fotos selecionadas. Colar e redefinir também funcionam na Galeria, pelo clique direito.
+- **F6** mostra ou esconde a filmstrip, que segue a ordem e os filtros da Galeria.
 
 ## Layers
 - **Efeitos** (ou **⇧⌘A**) abre o navegador de efeitos na **metade de baixo da sidebar**, no lugar dos presets (que voltam quando você fecha os efeitos), com miniaturas feitas a partir da sua imagem. Ele **fica aberto** depois de adicionar, como o de Presets: adicione quantos quiser e feche no **✕**, no **⎋** ou no botão.
@@ -51,7 +104,7 @@
 - **Clique direito fora da imagem** escolhe a cor de fundo da área central: branco, quatro cinzas ou preto (a linha inteira de cada opção é clicável).
 - As duas barras laterais são **redimensionáveis**: arraste a divisória. Duplo clique na divisória volta à largura padrão.
 - Passe o mouse sobre qualquer botão para ver o nome e o atalho.
-- O app **reabre a última imagem com todos os layers** ao ser aberto de novo (dá para desligar em Configurações). Configurações, atalhos, favoritos, presets, paletas, degradês e LUTs são sempre salvos.
+- O app **reabre o último álbum** ao ser aberto de novo (dá para desligar em Configurações). Configurações, atalhos, favoritos, presets, paletas, degradês e LUTs são sempre salvos.
 
 ## Visualização
 - **]** ou o botão na barra alterna **Antes / Depois**.
@@ -84,8 +137,8 @@
 - **↩ ou ⎋** voltam para Editar (com o pincel ou um gradiente armado, o primeiro ⎋ só para de desenhar). O mesmo vale para Canvas & Bordas; no Recorte, ↩ aplica e ⎋ cancela.
 - Projetos e presets antigos com máscaras de profundidade abrem com máscaras de Assunto ou Fundo no lugar. Presets e layers copiados levam as máscaras junto para outras imagens.
 
-## Salvar e exportar
-- **⌘S** salva o projeto `.effector` (imagem original + todos os layers editáveis).
+## Exportar
+- As edições ficam salvas no álbum sozinhas, a cada mudança.
 - **⇧⌘E** abre o **Export**, no estilo do Lightroom:
   - **Local**: pasta específica, mesma pasta do original ou escolher na hora; **subpasta** opcional; o que fazer com **arquivos que já existem** (perguntar, nome novo, sobrescrever ou pular).
   - **Nome dos arquivos**: modelos prontos no menu ou um modelo montado com **blocos** (nome do arquivo, texto livre, sequência, data da exportação, data da foto, dimensões, separadores e texto). Clique num bloco para trocar o formato, mover ou remover. O **Exemplo** mostra o nome final.
@@ -104,8 +157,16 @@ Baseados no **Lightroom Classic** quando a função existe lá, e no **Photoshop
 
 | Ação | Atalho |
 |---|---|
-| Abrir | ⌘O |
-| Salvar / Salvar como | ⌘S / ⌥⌘S |
+| Novo álbum / Abrir álbum | ⇧⌘N / ⌘O |
+| Importar fotos | ⇧⌘I |
+| Grade / Lupa / Laboratório | G / E / D |
+| Rejeitar | X |
+| Rótulos vermelho / amarelo / verde / azul | 6 / 7 / 8 / 9 |
+| Cópia virtual | ⌘' |
+| Nova coleção | ⌘N |
+| Barra de filtros | \ |
+| Miniaturas maiores / menores | = / - |
+| Mostrar no Explorer / Finder | ⌘R |
 | Exportar | ⇧⌘E |
 | Copiar resultado | ⌥⇧⌘C |
 | Colar imagem | ⌘V |
@@ -114,7 +175,7 @@ Baseados no **Lightroom Classic** quando a função existe lá, e no **Photoshop
 | Efeitos | ⇧⌘A |
 | Antes / Depois | ] |
 | Antes / Depois dividido | Y |
-| Ferramentas: Editar / Recortar / Canvas & Bordas / Máscaras | E / R / ⇧B / ⇧W |
+| Ferramentas: Editar / Recortar / Canvas & Bordas / Máscaras | D (no Laboratório) / R / ⇧B / ⇧W |
 | Sobreposição da máscara | O |
 | Máscara: Pincel / Gradiente Linear / Gradiente Radial | K / M / ⇧M |
 | Máscara: Selecionar Assunto / Selecionar Fundo | ⇧S / ⇧G |
@@ -124,7 +185,7 @@ Baseados no **Lightroom Classic** quando a função existe lá, e no **Photoshop
 | Mostrar / ocultar histograma | ⇧⌘H |
 | Agrupar / Desagrupar | ⌘G / ⇧⌘G |
 | Duplicar layer | ⌘J |
-| Excluir layers (ou fechar fotos na filmstrip) | ⌫ |
+| Excluir layers (ou remover fotos do álbum na Galeria / filmstrip) | ⌫ |
 | Mostrar / ocultar layer | H |
 | Mover layer para cima / baixo | ⌘] / ⌘[ |
 | Selecionar tudo / Desmarcar | ⌘A / ⌘D |
@@ -138,9 +199,9 @@ Baseados no **Lightroom Classic** quando a função existe lá, e no **Photoshop
 | Esconder barras laterais / todos os painéis | Tab / ⇧Tab |
 | Fechar painéis / Presets | L / ⇧P |
 | Bandeira / tirar bandeira | P / U |
+| Avanço automático | Caps Lock ligado |
 | Estrelas | 1 – 5 (0 tira) |
 | Tela cheia | F |
-| Fechar imagem | ⌘W |
 | Aleatorizar layer | ⇧R |
 
 ## Glow × Bloom × Halation
@@ -249,3 +310,8 @@ Baseados no **Lightroom Classic** quando a função existe lá, e no **Photoshop
 - **Máscara de Faixa de Luminância**: escolha a faixa de luz (altas luzes, sombras…) na barra de preto a branco, com **Suavidade**. Medida na foto original.
 - **Presets** passou para **⇧P**.
 - Cursores de lupa e mão menores; no Mac, os do sistema.
+
+## Novos na 1.0
+- **Álbuns** (como os catálogos do Lightroom), **Galeria** (grade com zoom, lupa, ordenar, filtro por metadados, pastas, coleções e conjuntos, cópias virtuais, rótulos de cor, rejeitar, avanço automático com Caps Lock, relinkar fotos) e o editor virou o **Laboratório**.
+- Importação de milhares de RAWs com prévias leves em segundo plano. O Laboratório abre na hora e carrega as vizinhas.
+- Atalhos do Lightroom Classic: **G / E / D**, **X**, **6–9**, **⌘'**, **⌘N**, **\**, **= / -**, **⇧⌘I**, **⌘R**. **E** deixou de ser a ferramenta Editar (no Laboratório, **D** volta para Editar). **⌘S** e os projetos `.effector` saíram.

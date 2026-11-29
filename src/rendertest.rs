@@ -362,47 +362,104 @@ fn write_sheet(items: &[(String, Vec<u8>, usize, usize)], path: &Path) {
     }
 }
 
-/// Saves a project with a preset stack and a crop, reopens it and compares the document state.
+/// Saves a photo with a preset stack and a crop in a new album, reopens it and compares the state;
+/// also times the import of the photo's previews (1.0).
 fn project_roundtrip(input: &Path, out_dir: &Path) {
-    let ctx = egui::Context::default();
-    let mut app = crate::app::AppState::new(ctx);
-    app.headless = true;
-    let img = match SourceImage::load_path(input) {
-        Ok(i) => i,
+    let mut st = DocumentState::default();
+    st.layers = crate::presets::factory().iter().find(|p| p.category.as_deref() == Some("Tracking & HUD")).unwrap().layers.clone();
+    st.crop = CropRect { x: 0.1, y: 0.1, w: 0.8, h: 0.6 };
+    st.canvas = Some(CanvasSpec { ratio: "1:1".into(), fill: "blur".into(), ..Default::default() });
+    st.rating = 4;
+    st.label = "green".into();
+    let path = out_dir.join(format!("roundtrip-{}.album", uuid::Uuid::new_v4().simple()));
+    let album = match crate::catalog::Album::create(&path) {
+        Ok(a) => a,
         Err(e) => {
             println!("roundtrip error: {e}");
             return;
         }
     };
-    let mut st = DocumentState::default();
-    st.layers = crate::presets::factory().iter().find(|p| p.category.as_deref() == Some("Tracking & HUD")).unwrap().layers.clone();
-    st.crop = CropRect { x: 0.1, y: 0.1, w: 0.8, h: 0.6 };
-    st.canvas = Some(CanvasSpec { ratio: "1:1".into(), fill: "blur".into(), ..Default::default() });
-    app.open_image(img, None, st.clone(), None, true);
-    let path = out_dir.join("test.effector");
-    if let Err(e) = app.write_project(&path) {
-        println!("roundtrip error: {e}");
-        return;
-    }
-    match app.open_project(&path, true) {
-        Ok(_) => {
-            let back = app.state();
-            println!("roundtrip equal: {} layers: {} file size: {} bytes", back == st, back.layers.len(), std::fs::metadata(&path).map(|m| m.len()).unwrap_or(0));
-            if back != st {
-                let a = serde_json::to_string_pretty(&st).unwrap();
-                let b = serde_json::to_string_pretty(&back).unwrap();
-                for (i, (x, y)) in a.lines().zip(b.lines()).enumerate() {
-                    if x != y {
-                        println!("first difference at line {i}:
-  saved:  {x}
-  loaded: {y}");
-                        break;
-                    }
-                }
-            }
+    let t = std::time::Instant::now();
+    let ing = crate::ingest::ingest(input);
+    println!("ingest: {:?} in {} ms", ing.as_ref().map(|r| (r.meta.clone(), r.preview.dimensions())).map_err(|e| e.clone()), t.elapsed().as_millis());
+    let id = uuid::Uuid::new_v4();
+    let row = crate::catalog::PhotoRow {
+        id,
+        path: album.store(input),
+        file_name: input.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default(),
+        state: serde_json::to_string(&st).unwrap(),
+        meta: ing.map(|r| r.meta).unwrap_or_default(),
+        ..Default::default()
+    };
+    album.send(crate::catalog::Op::Photos(vec![row]));
+    album.flush();
+    drop(album);
+    match crate::catalog::Album::open(&path) {
+        Ok((a, data)) => {
+            let back: DocumentState = serde_json::from_str(&data.photos[0].state).unwrap_or_default();
+            println!(
+                "roundtrip equal: {} layers: {} path ok: {} album size: {} bytes",
+                back == st,
+                back.layers.len(),
+                a.resolve(&data.photos[0].path) == input,
+                std::fs::metadata(&path).map(|m| m.len()).unwrap_or(0)
+            );
         }
         Err(e) => println!("roundtrip error: {e}"),
     }
+}
+
+/// `--import-bench <folder> [n]`: imports up to n photos of a folder like the Gallery does (all
+/// cores) into a temporary album and prints the time per photo.
+pub fn import_bench(args: &[String]) {
+    let i = args.iter().position(|a| a == "--import-bench").unwrap();
+    let Some(dir) = args.get(i + 1) else { return };
+    let n: usize = args.get(i + 2).and_then(|s| s.parse().ok()).unwrap_or(100);
+    let t = std::time::Instant::now();
+    let files: Vec<std::path::PathBuf> = crate::ingest::collect_photos(&[std::path::PathBuf::from(dir)]).into_iter().take(n).collect();
+    println!("listed {} files in {} ms", files.len(), t.elapsed().as_millis());
+    let root = std::env::temp_dir().join("effector-import-bench");
+    let _ = std::fs::remove_dir_all(&root);
+    let t = std::time::Instant::now();
+    use rayon::prelude::*;
+    let pool = rayon::ThreadPoolBuilder::new().num_threads(std::thread::available_parallelism().map(|n| n.get()).unwrap_or(4).saturating_sub(1).clamp(2, 6)).build().unwrap();
+    let ok: usize = pool.install(|| {
+        files
+            .par_iter()
+            .map(|p| match crate::ingest::ingest(p) {
+                Ok(r) => {
+                    let id = uuid::Uuid::new_v4();
+                    crate::library::write_cache(&root, crate::library::Kind::Preview, id, &r.preview);
+                    crate::library::write_cache(&root, crate::library::Kind::Thumb, id, &r.thumb);
+                    1
+                }
+                Err(e) => {
+                    println!("{}: {e}", p.display());
+                    0
+                }
+            })
+            .sum()
+    });
+    let ms = t.elapsed().as_millis();
+    println!("imported {ok}/{} in {ms} ms = {:.1} ms per photo", files.len(), ms as f64 / files.len().max(1) as f64);
+    if let Some(f) = files.first() {
+        let t = std::time::Instant::now();
+        let j = crate::ingest::cr3_full_jpeg(f);
+        println!("cr3 jpeg read: {} ms ({} bytes)", t.elapsed().as_millis(), j.as_ref().map(|j| j.len()).unwrap_or(0));
+        let t = std::time::Instant::now();
+        let src = rawler::rawsource::RawSource::new(f).unwrap();
+        let dec = rawler::get_decoder(&src).unwrap();
+        let _md = dec.raw_metadata(&src, &Default::default());
+        println!("rawler metadata: {} ms", t.elapsed().as_millis());
+        let t = std::time::Instant::now();
+        let r = crate::ingest::ingest(f).unwrap();
+        println!("one photo alone: {} ms {:?}", t.elapsed().as_millis(), r.meta);
+        let t = std::time::Instant::now();
+        let d = std::fs::read(f).unwrap();
+        let s = SourceImage::load_data(std::sync::Arc::new(d), &f.file_name().unwrap().to_string_lossy());
+        println!("full decode (Lab): {} ms ok={}", t.elapsed().as_millis(), s.is_ok());
+    }
+    let _ = std::fs::remove_dir_all(&root);
 }
 
 /// `--fuzz <image> [iterations]`: renders every effect with random / extreme settings through a
@@ -500,4 +557,49 @@ pub fn missing_pt() {
     }
     for a in crate::shortcuts::Action::ALL { check(a.label()); }
     for s in &seen { println!("{s}"); }
+}
+
+/// `--export-album <album> <out dir> [n]`: exports the first n photos of an album in full size as
+/// JPG, the way the Export dialog does (originals read from disk, decoded one ahead).
+pub fn export_album(args: &[String]) {
+    let i = args.iter().position(|a| a == "--export-album").unwrap();
+    let (Some(album), Some(out)) = (args.get(i + 1), args.get(i + 2)) else { return };
+    let n: usize = args.get(i + 3).and_then(|s| s.parse().ok()).unwrap_or(3);
+    if let Err(e) = crate::gpu::init_headless() {
+        println!("gpu: {e}");
+        return;
+    }
+    let (a, data) = match crate::catalog::Album::open(std::path::Path::new(album)) {
+        Ok(x) => x,
+        Err(e) => {
+            println!("album: {e}");
+            return;
+        }
+    };
+    let jobs: Vec<crate::export::Job> = data
+        .photos
+        .iter()
+        .take(n)
+        .map(|p| crate::export::Job {
+            name: p.file_name.clone(),
+            data: None,
+            source: None,
+            state: serde_json::from_str(&p.state).unwrap_or_default(),
+            file_path: Some(a.resolve(&p.path)),
+            project_path: None,
+            full_size: (0, 0),
+            taken: None,
+        })
+        .collect();
+    let s = crate::export::ExportSettings { location: crate::export::Location::Folder, folder: out.clone(), format: Format::Jpg, ..Default::default() };
+    let planned = match crate::export::plan(&s, &jobs, None) {
+        Ok(p) => p,
+        Err(e) => {
+            println!("plan: {e}");
+            return;
+        }
+    };
+    let t = std::time::Instant::now();
+    let r = crate::export::run(&s, jobs, planned, crate::export::Existing::Rename, std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0)));
+    println!("export: {r:?} in {} ms", t.elapsed().as_millis());
 }

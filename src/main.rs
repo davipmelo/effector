@@ -5,19 +5,21 @@ mod app;
 mod appicon;
 mod brush;
 mod canvas;
+mod catalog;
 mod subject;
 mod effects;
 mod exif;
 mod export;
 mod gpu;
 mod histogram;
+mod ingest;
 mod imageio;
 mod l10n;
+mod library;
 mod lrpreset;
 mod model;
 mod overlay;
 mod presets;
-mod project;
 mod raw;
 mod renderer;
 mod rendertest;
@@ -70,6 +72,14 @@ fn main() {
             }
             s => println!("{s:?}"),
         }
+        return;
+    }
+    if args.iter().any(|a| a == "--export-album") {
+        rendertest::export_album(&args);
+        return;
+    }
+    if args.iter().any(|a| a == "--import-bench") {
+        rendertest::import_bench(&args);
         return;
     }
     if args.iter().any(|a| a == "--missing-pt") {

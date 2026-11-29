@@ -164,3 +164,28 @@ eles leem `Sources/`, então só funcionam a partir desse checkout antigo.
   original recortada), controle `tools::luminance_range_bar`.
 - **Cursores (0.9.3):** `ui/cursors.rs` desenha a 66% e na escala da tela; no macOS usa os cursores do sistema.
 - **Traduções 0.9.3:** `src/l10n_pt_093.rs`.
+- **Álbuns (1.0):** `src/catalog.rs` (SQLite via rusqlite `bundled`, WAL; `Album::open/create`, `Op` enviado a uma thread de
+  escrita que agrupa tudo o que está na fila numa transação; `history` = undo serializado, lido sob demanda por uma segunda
+  conexão; `store`/`resolve` = caminho relativo à pasta do álbum, com `..` até 3 níveis, senão absoluto; backup diário por
+  `VACUUM INTO` em `<nome> Backups`, 6 últimos; `meta.version` = `catalog::VERSION`, migrações no `open`).
+  `PhotoRow.previews`: 0 nenhuma, 1 do arquivo (JPEG embutido), 2 revelação do EFFECTOR (gravada quando um RAW abre no Lab).
+- **Importação (1.0):** `src/ingest.rs` (`ingest` = EXIF + prévia 2048 + miniatura 440; CR3 por `cr3_full_jpeg` + `jpeg-decoder`
+  em escala DCT; outros RAW pelo preview do rawler; `full_picture` para a lupa a 100%; `downscale` com `fast_image_resize`).
+  `src/library.rs`: `IngestPool` / `Loader` / `SourceLoader` com fila + lista de urgentes (`prioritize`), cache
+  `<álbum> Previews/{t,p,et,ep}/<2 hex>/<id>.jpg` (base por `DocSlot::base_id`, editadas por id). `--import-bench <pasta> [n]`.
+- **Galeria (1.0):** `src/app_album.rs` (child module de `app.rs`, acessa os campos privados): `Module`, `GalleryView`,
+  `SourceSel`, `SortKey`, `LibraryFilter` + `MetaColumn` (contagens em cascata em `column_counts`), `rebuild_view` (só quando
+  `view_dirty`; `mark_view_dirty_soft` para marcações), `want_thumb` / `want_big` (pedidos por frame das células visíveis,
+  despejo LRU por `thumb_frame`), `make_strip_thumb` (prévia editada 2048 + miniatura na 2ª `ThumbWorker`, `edit_hash` =
+  `DocumentState::hash_value`), coleções, cópias virtuais (`master`), relink, `flush_album` (`DocSlot.is_dirty`),
+  `migrate_session` (0.9 → álbum "Sessão Anterior"), Caps Lock (`GetKeyState` / `CGEventSourceFlagsState`).
+  UI em `src/ui/gallery.rs` (grade virtualizada com `show_viewport`, lupa, filtros, painéis, boas-vindas, abas de módulo).
+- **Lab (1.0):** `activate` não decodifica mais na thread da UI: pede o original ao `SourceLoader` (urgente) e mostra
+  `placeholder()` no canvas; `finish_activation` roda quando chega. Vizinhos são pré-carregados (`prefetch_neighbours`),
+  `unload_inactive_sources` mantém ativo + vizinhos + 1. `Action::lab_only()` ignora comandos do Lab na Galeria.
+- **Export (1.0):** `Job.data` é opcional; `export::run` lê e decodifica a próxima foto numa thread enquanto a atual renderiza.
+- **Projetos `.effector` removidos (1.0):** `src/project.rs` saiu; `Save` / `SaveAs` saíram de `Action`.
+- **Script de screenshot (1.0):** `album:<arquivo>`, `import:<pasta>`, `grid`, `loupe`, `lab`, `next`, `meta`, `colour:<cor>`,
+  `reject`, `vcopy`, `coll:<nome>`, `selall`, `relink:<velha>|<nova>`, `doc:<n>` (n-ésima foto da visão).
+- **Traduções 1.0:** `src/l10n_pt_100.rs`.
+  `--export-album <álbum> <pasta> [n]` exporta as n primeiras fotos de um álbum em tamanho cheio (teste do export).

@@ -202,8 +202,10 @@ pub enum ThumbJob {
     Effects { source: Arc<SourceImage>, crop: CropRect, generation: u64 },
     /// Preset thumbnails.
     Presets { source: Arc<SourceImage>, crop: CropRect, presets: Vec<(Uuid, Vec<LayerNode>)>, generation: u64 },
-    /// Filmstrip thumbnail of one document.
-    Strip { doc: Uuid, source: Option<Arc<SourceImage>>, data: Arc<Vec<u8>>, file_name: String, state: DocumentState },
+    /// Pictures of one photo with its edits: rendered from the decoded original, or from the base
+    /// preview (`base`); with a previews folder (`root`) the 2048 px preview and the thumbnail are
+    /// written there, else only a small strip thumbnail is made.
+    Strip { doc: Uuid, source: Option<Arc<SourceImage>>, base: Option<std::path::PathBuf>, state: DocumentState, root: Option<std::path::PathBuf>, hash: u64 },
     /// Arbitrary small render (preset thumbnails when saving), answered on `reply`.
     Render { source: Arc<SourceImage>, crop: CropRect, layers: Vec<LayerNode>, size: f64, reply: Sender<Option<(Vec<u8>, usize, usize)>> },
 }
@@ -211,7 +213,7 @@ pub enum ThumbJob {
 pub enum ThumbResult {
     Effect { generation: u64, id: String, rgba: Vec<u8>, w: usize, h: usize },
     Preset { generation: u64, id: Uuid, rgba: Vec<u8>, w: usize, h: usize },
-    Strip { doc: Uuid, rgba: Vec<u8>, w: usize, h: usize },
+    Strip { doc: Uuid, rgba: Vec<u8>, w: usize, h: usize, hash: u64, written: bool },
 }
 
 pub struct ThumbWorker {
@@ -266,16 +268,31 @@ impl ThumbWorker {
                                 repaint.request_repaint();
                             }
                         }
-                        ThumbJob::Strip { doc, source, data, file_name, state } => {
+                        ThumbJob::Strip { doc, source, base, state, root, hash } => {
                             let src = match source {
                                 Some(s) => s,
-                                None => match SourceImage::load_data(data, &file_name) {
-                                    Ok(s) => Arc::new(s),
-                                    Err(_) => return,
+                                None => match base.as_deref().and_then(crate::ingest::decode_cached) {
+                                    Some(img) => {
+                                        let (w, h) = (img.width() as usize, img.height() as usize);
+                                        Arc::new(imageio::from_rgba8_light(img.into_raw(), w, h, "preview"))
+                                    }
+                                    None => return,
                                 },
                             };
-                            let (px, w, h) = render_small(&src, &state.crop, &state.render_layers(), 180.0, state.active_canvas());
-                            let _ = res_tx.send(ThumbResult::Strip { doc, rgba: px, w, h });
+                            let Some(root) = root else {
+                                let (px, w, h) = render_small(&src, &state.crop, &state.render_layers(), 180.0, state.active_canvas());
+                                let _ = res_tx.send(ThumbResult::Strip { doc, rgba: px, w, h, hash, written: false });
+                                repaint.request_repaint();
+                                return;
+                            };
+                            let side = crate::ingest::PREVIEW_SIDE as f64;
+                            let (px, w, h) = render_small(&src, &state.crop, &state.render_layers(), side, state.active_canvas());
+                            let Some(img) = image::RgbaImage::from_raw(w as u32, h as u32, px) else { return };
+                            let thumb = crate::ingest::downscale(&img, crate::ingest::THUMB_SIDE);
+                            let ok = crate::library::write_cache(&root, crate::library::Kind::EditedPreview, doc, &img)
+                                && crate::library::write_cache(&root, crate::library::Kind::EditedThumb, doc, &thumb);
+                            let (tw, th) = (thumb.width() as usize, thumb.height() as usize);
+                            let _ = res_tx.send(ThumbResult::Strip { doc, rgba: thumb.into_raw(), w: tw, h: th, hash, written: ok });
                             repaint.request_repaint();
                         }
                         ThumbJob::Render { source, crop, layers, size, reply } => {

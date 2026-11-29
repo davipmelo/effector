@@ -61,6 +61,18 @@ pub fn canvas(ui: &mut Ui, app: &mut AppState, tex: &CanvasTextures) {
         app.update_preview_scale(false);
     }
     if !app.has_image() {
+        // the original is still decoding: the cached preview (with the edits) shows meanwhile
+        if app.is_loading_source() {
+            if let Some(t) = app.placeholder() {
+                let size = ui.ctx().tex_manager().read().meta(t).map(|m| vec2(m.size[0] as f32, m.size[1] as f32)).unwrap_or(vec2(3.0, 2.0));
+                let s = ((vs.x - 40.0) / size.x).min((vs.y - 40.0) / size.y);
+                let ir = Rect::from_center_size(rect.center(), size * s);
+                ui.painter().image(t, ir, Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::WHITE);
+            }
+            ui.put(Rect::from_center_size(pos2(rect.right() - 26.0, rect.top() + 26.0), vec2(16.0, 16.0)), egui::Spinner::new().size(14.0));
+            toast(ui, app, rect);
+            return;
+        }
         empty_state(ui, app, rect);
         toast(ui, app, rect);
         return;

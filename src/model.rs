@@ -1346,6 +1346,12 @@ pub struct DocumentState {
     pub flag: bool,
     #[serde(default, skip_serializing_if = "is_zero_u8")]
     pub rating: u8,
+    /// Rejected (X, 1.0). Picking clears it and the other way round.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub reject: bool,
+    /// Color label (1.0): "red", "yellow", "green", "blue", "purple" or empty.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub label: String,
 }
 
 fn is_zero_u8(v: &u8) -> bool { *v == 0 }
@@ -1364,11 +1370,15 @@ struct DocumentStateWire {
     flag: bool,
     #[serde(default)]
     rating: u8,
+    #[serde(default)]
+    reject: bool,
+    #[serde(default)]
+    label: String,
 }
 
 impl From<DocumentStateWire> for DocumentState {
     fn from(w: DocumentStateWire) -> DocumentState {
-        let mut s = DocumentState { layers: w.layers, crop: w.crop, canvas: w.canvas, masks: w.masks, flag: w.flag, rating: w.rating.min(5) };
+        let mut s = DocumentState { layers: w.layers, crop: w.crop, canvas: w.canvas, masks: w.masks, flag: w.flag && !w.reject, rating: w.rating.min(5), reject: w.reject, label: w.label };
         s.adopt_masks();
         s
     }
@@ -1376,6 +1386,10 @@ impl From<DocumentStateWire> for DocumentState {
 
 impl DocumentState {
     pub fn active_canvas(&self) -> Option<&CanvasSpec> { self.canvas.as_ref().filter(|c| c.enabled) }
+    /// Has edits that change the picture (flags, stars and labels don't count).
+    pub fn is_edited(&self) -> bool { !self.layers.is_empty() || !self.crop.is_full() || self.active_canvas().is_some() }
+    /// Flag as stored in the album: 1 picked, -1 rejected, 0 none.
+    pub fn flag_value(&self) -> i64 { if self.flag { 1 } else if self.reject { -1 } else { 0 } }
     pub fn hash_value(&self) -> u64 {
         let mut h = std::collections::hash_map::DefaultHasher::new();
         self.layers.len().hash(&mut h);

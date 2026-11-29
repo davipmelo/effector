@@ -1,4 +1,5 @@
-//! Lightroom-style strip of open images under the canvas, with the Sync panel.
+//! Lightroom-style strip of the album's photos (sorted and filtered like the Gallery) under the
+//! Lab's canvas, with the Sync panel.
 
 use std::collections::HashSet;
 
@@ -7,7 +8,7 @@ use uuid::Uuid;
 
 use super::theme::*;
 use super::widgets::*;
-use crate::app::{AppState, StarOp, StripFilter, SyncOptions};
+use crate::app::{AppState, StarOp, SyncOptions};
 use crate::l10n::{tr, trf};
 
 pub fn filmstrip(ui: &mut Ui, app: &mut AppState) {
@@ -18,8 +19,8 @@ pub fn filmstrip(ui: &mut Ui, app: &mut AppState) {
         ui.add_space(6.0);
         ui.vertical(|ui| {
             ui.add_space(14.0);
-            if icon_button(ui, "plus", &action_hint("Add images…", crate::shortcuts::Action::Open), false, 13.0).clicked() {
-                app.open_panel();
+            if icon_button(ui, "plus", &action_hint("Import Photos…", crate::shortcuts::Action::Import), false, 13.0).clicked() {
+                app.import_panel();
             }
             let others: HashSet<Uuid> = app.strip_selection.iter().copied().filter(|i| Some(*i) != app.active_id).collect();
             let sync = ui.add_enabled_ui(!others.is_empty(), |ui| icon_button(ui, "arrow.triangle.2.circlepath", &action_hint("Sync settings from the active image to the selected ones", crate::shortcuts::Action::SyncSettings), false, 13.0)).inner;
@@ -35,44 +36,72 @@ pub fn filmstrip(ui: &mut Ui, app: &mut AppState) {
         ui.painter().rect_filled(sep, CornerRadius::ZERO, separator());
         // a plain (vertical) mouse wheel scrolls the strip sideways, no Shift needed
         ui.style_mut().always_scroll_the_only_direction = true;
-        egui::ScrollArea::horizontal().id_salt("filmstrip").auto_shrink([false, false]).show(ui, |ui| {
-            ui.horizontal_centered(|ui| {
-                ui.add_space(8.0);
-                ui.spacing_mut().item_spacing.x = 6.0;
-                // numbers stay the photo's place in the whole strip; filtered-out photos are skipped
-                let visible = app.visible_docs();
-                let ids: Vec<Uuid> = app.docs.iter().map(|d| d.id).collect();
-                for (i, id) in ids.iter().enumerate() {
-                    if visible.contains(id) {
-                        cell(ui, app, *id, i + 1);
-                    }
+        let ids: Vec<Uuid> = app.view().to_vec();
+        if ids.is_empty() {
+            ui.add_space(12.0);
+            ui.label(egui::RichText::new(tr("No photos match the filters")).font(regular(11.5)).color(text_faint()));
+            return;
+        }
+        // only the cells on screen are laid out (thousands of photos)
+        const CW: f32 = 104.0;
+        const GAP: f32 = 6.0;
+        let total_w = ids.len() as f32 * (CW + GAP) + 16.0;
+        let avail = ui.available_rect_before_wrap();
+        let mut sa = egui::ScrollArea::horizontal().id_salt("filmstrip").auto_shrink([false, false]);
+        if let Some(pos) = app.active_id.and_then(|a| ids.iter().position(|x| *x == a)) {
+            let key = Id::new("filmstrip-last-active");
+            let last: Option<Uuid> = ui.data(|d| d.get_temp(key));
+            if last != app.active_id {
+                ui.data_mut(|d| d.insert_temp(key, app.active_id));
+                let x = 8.0 + pos as f32 * (CW + GAP);
+                let state = egui::scroll_area::State::load(ui.ctx(), ui.id().with("filmstrip"));
+                let off = state.map(|s| s.clamped_offset().x).unwrap_or(0.0);
+                if x < off || x + CW > off + avail.width() {
+                    sa = sa.horizontal_scroll_offset((x - (avail.width() - CW) / 2.0).max(0.0));
                 }
-                if visible.is_empty() {
-                    ui.label(egui::RichText::new(tr("No photos match the filters")).font(regular(11.5)).color(text_faint()));
-                }
-                ui.add_space(8.0);
-            });
+            }
+        }
+        let mut visible = vec![];
+        sa.show_viewport(ui, |ui, vp| {
+            ui.set_width(total_w);
+            ui.set_height(avail.height());
+            let origin = ui.min_rect().min;
+            let first = ((vp.min.x - 8.0) / (CW + GAP)).floor().max(0.0) as usize;
+            let last = (((vp.max.x - 8.0) / (CW + GAP)).ceil() as usize + 2).min(ids.len());
+            for i in first..last {
+                let r = Rect::from_min_size(origin + vec2(8.0 + i as f32 * (CW + GAP), (avail.height() - 70.0) / 2.0), vec2(CW, 70.0));
+                visible.push(ids[i]);
+                cell(ui, app, ids[i], i + 1, r);
+            }
         });
+        app.prioritize_import(&visible);
     });
 }
 
-fn cell(ui: &mut Ui, app: &mut AppState, id: Uuid, index: usize) {
-    let (r, resp) = ui.allocate_exact_size(vec2(104.0, 70.0), Sense::click());
+fn cell(ui: &mut Ui, app: &mut AppState, id: Uuid, index: usize, r: Rect) {
+    let resp = ui.interact(r, Id::new(("strip", id)), Sense::click());
+    app.want_thumb(id);
     let active = app.active_id == Some(id);
     let selected = app.strip_selection.contains(&id);
     let hover = resp.hovered();
-    let Some(doc) = app.docs.iter().find(|d| d.id == id) else { return };
-    let opacity = if active || selected || hover { 1.0 } else { 0.82 };
-    ui.painter().rect_filled(r, CornerRadius::same(5), field());
+    let Some(doc) = app.slot(id) else { return };
+    let opacity = if doc.state.reject { 0.4 } else if active || selected || hover { 1.0 } else { 0.82 };
+    let bg = match crate::app::label_color(&doc.state.label) {
+        Some(c) => with_alpha(c, 0.35),
+        None => field(),
+    };
+    ui.painter().rect_filled(r, CornerRadius::same(5), bg);
     match &doc.thumb {
         Some(t) => {
             let ts = t.size_vec2();
-            let s = (r.width() / ts.x).min(r.height() / ts.y);
+            let s = ((r.width() - 4.0) / ts.x).min((r.height() - 4.0) / ts.y);
             let ir = Rect::from_center_size(r.center(), ts * s);
             ui.painter().image(t.id(), ir, Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), with_alpha(Color32::WHITE, opacity));
         }
         None => {
-            ui.put(Rect::from_center_size(r.center(), vec2(16.0, 16.0)), egui::Spinner::new().size(14.0));
+            if doc.previews == 0 && !doc.failed {
+                ui.put(Rect::from_center_size(r.center(), vec2(16.0, 16.0)), egui::Spinner::new().size(14.0));
+            }
         }
     }
     let n = format!("{index}");
@@ -81,10 +110,15 @@ fn cell(ui: &mut Ui, app: &mut AppState, id: Uuid, index: usize) {
     ui.painter().rect_filled(br, CornerRadius::same(255), Color32::from_black_alpha(140));
     ui.painter().galley(br.min + vec2(4.0, 1.0), g, Color32::WHITE);
     // flag (top right) and stars (bottom left)
-    if doc.state.flag {
+    if doc.state.flag || doc.state.reject {
         let c = pos2(r.right() - 10.0, r.top() + 10.0);
         ui.painter().circle_filled(c, 8.0, Color32::from_black_alpha(140));
-        paint_flag(ui, Rect::from_center_size(c, vec2(9.0, 10.0)), Color32::WHITE, true);
+        let fr = Rect::from_center_size(c, vec2(9.0, 10.0));
+        if doc.state.flag {
+            paint_flag(ui, fr, Color32::WHITE, true);
+        } else {
+            paint_flag(ui, fr, Color32::from_rgb(235, 80, 70), true);
+        }
     }
     if doc.state.rating > 0 {
         let s = "\u{2605}".repeat(doc.state.rating as usize);
@@ -93,11 +127,23 @@ fn cell(ui: &mut Ui, app: &mut AppState, id: Uuid, index: usize) {
         ui.painter().rect_filled(sr, CornerRadius::same(255), Color32::from_black_alpha(150));
         ui.painter().galley(sr.min + vec2(4.0, 1.0), g, ACCENT);
     }
-    let has_edits = !doc.state.layers.is_empty() || doc.state.active_canvas().is_some();
-    if has_edits {
-        let c = pos2(r.right() - 10.0, r.bottom() - 10.0);
+    let mut bx = r.right() - 10.0;
+    if doc.missing {
+        let c = pos2(bx, r.bottom() - 10.0);
         ui.painter().circle_filled(c, 8.0, Color32::from_black_alpha(140));
-        paint_icon(ui, Rect::from_center_size(c, vec2(10.0, 10.0)), "wand.and.stars", 9.0, ACCENT);
+        paint_icon(ui, Rect::from_center_size(c, vec2(10.0, 10.0)), "questionmark", 9.0, Color32::from_rgb(255, 120, 90));
+        bx -= 18.0;
+    }
+    if doc.state.is_edited() {
+        let c = pos2(bx, r.bottom() - 10.0);
+        ui.painter().circle_filled(c, 8.0, Color32::from_black_alpha(140));
+        paint_icon(ui, Rect::from_center_size(c, vec2(10.0, 10.0)), "slider.horizontal.3", 9.0, ACCENT);
+        bx -= 18.0;
+    }
+    if doc.master.is_some() {
+        let c = pos2(bx, r.bottom() - 10.0);
+        ui.painter().circle_filled(c, 8.0, Color32::from_black_alpha(140));
+        paint_icon(ui, Rect::from_center_size(c, vec2(10.0, 10.0)), "doc.on.doc", 9.0, Color32::WHITE);
     }
     let (stroke_c, sw) = if active {
         (ACCENT, 2.0)
@@ -109,59 +155,16 @@ fn cell(ui: &mut Ui, app: &mut AppState, id: Uuid, index: usize) {
         (separator(), 1.0)
     };
     ui.painter().rect_stroke(r, CornerRadius::same(5), Stroke::new(sw, stroke_c), StrokeKind::Inside);
-    let name = doc.file_name.clone();
-    let file_path = doc.file_path.clone();
+    let name = doc.display_name();
     if resp.clicked() {
         let m = ui.input(|i| i.modifiers);
         app.strip_click(id, m);
     }
     let resp = resp.on_hover_text(format!("{name} · {}", keys_hint(&tr("click to open · ⌘/⇧-click to select several"))));
-    resp.context_menu(|ui| {
-        let targets: HashSet<Uuid> = if app.strip_selection.contains(&id) { app.strip_selection.clone() } else { [id].into_iter().collect() };
-        if ui.button(tr("Open")).clicked() {
-            app.activate(id);
-            ui.close();
-        }
-        ui.separator();
-        if Some(id) != app.active_id && ui.button(tr("Sync Settings from Active Image")).clicked() {
-            app.sync_settings(&targets, SyncOptions { layers: true, canvas: true, ..Default::default() });
-            ui.close();
-        }
-        if ui.button(tr("Copy Settings")).clicked() {
-            app.activate(id);
-            app.copy_settings();
-            ui.close();
-        }
-        if ui.add_enabled(app.has_copied_settings(), egui::Button::new(tr("Paste Settings"))).clicked() {
-            app.paste_settings(&targets);
-            ui.close();
-        }
-        if ui.button(tr("Reset Settings")).clicked() {
-            app.reset_settings(&targets);
-            ui.close();
-        }
-        ui.separator();
-        if let Some(p) = &file_path {
-            let label = if crate::shortcuts::IS_MAC { tr("Show in Finder") } else { tr("Show in Explorer") };
-            if ui.button(label).clicked() {
-                reveal(p);
-                ui.close();
-            }
-        }
-        if ui.button(tr("Select All Images")).clicked() {
-            app.strip_selection = app.docs.iter().map(|d| d.id).collect();
-            ui.close();
-        }
-        ui.separator();
-        let label = if targets.len() > 1 { trf("Close %d Images", &[&targets.len()]) } else { tr("Close Image") };
-        if ui.button(egui::RichText::new(label).color(Color32::from_rgb(235, 80, 70))).clicked() {
-            app.request_close(targets);
-            ui.close();
-        }
-    });
+    super::gallery::cell_menu(ui, app, id, &resp);
 }
 
-/// Opens the file manager with the file selected.
+// Opens the file manager with the file selected.
 pub fn reveal(p: &std::path::Path) {
     #[cfg(target_os = "windows")]
     {
@@ -262,81 +265,34 @@ pub fn paint_flag(ui: &Ui, r: Rect, c: Color32, filled: bool) {
     }
 }
 
-/// Thin bar above the filmstrip (0.9.3): flagged / not flagged, stars with a comparison, and how
-/// many photos are showing. Every active filter must match.
+/// Thin bar above the filmstrip: the same attribute filters as the Gallery (flags, stars, labels,
+/// edits), how many photos are showing, and clear.
 pub fn filter_bar(ui: &mut Ui, app: &mut AppState) {
     let rect = ui.available_rect_before_wrap();
     ui.painter().rect_filled(rect, CornerRadius::ZERO, panel_bg());
     ui.painter().rect_filled(Rect::from_min_size(rect.min, vec2(rect.width(), 1.0)), CornerRadius::ZERO, separator());
-    let mut f = app.strip_filter;
+    let mut f = app.filter.clone();
     ui.horizontal_centered(|ui| {
         ui.add_space(12.0);
         ui.spacing_mut().item_spacing.x = 4.0;
         ui.label(egui::RichText::new(spaced_upper(&tr("Filter"))).font(semibold(9.5)).extra_letter_spacing(0.8).color(text_faint()));
         ui.add_space(8.0);
-        // flags (one or the other)
-        for (on, label, help) in [(true, "Flagged", "Only flagged photos (P flags, U removes the flag)"), (false, "Unflagged", "Only photos without a flag")] {
-            let sel = f.flag == Some(on);
-            let fg = if sel { Color32::BLACK } else { text_dim() };
-            let g = ui.painter().layout_no_wrap(tr(label), regular(11.0), fg);
-            let (r, resp) = ui.allocate_exact_size(vec2(g.size().x + 30.0, 20.0), Sense::click());
-            ui.painter().rect_filled(r, CornerRadius::same(5), if sel { ACCENT } else if resp.hovered() { field_strong() } else { field() });
-            paint_flag(ui, Rect::from_center_size(pos2(r.left() + 12.0, r.center().y), vec2(9.0, 10.0)), fg, on);
-            ui.painter().galley(pos2(r.left() + 22.0, r.center().y - g.size().y / 2.0), g, fg);
-            if resp.on_hover_text(tr(help)).clicked() {
-                f.flag = if sel { None } else { Some(on) };
-            }
-        }
-        ui.add_space(10.0);
-        // the comparison: click cycles, right-click lists them
-        let g = ui.painter().layout_no_wrap(f.op.symbol().to_string(), medium(12.0), text());
-        let (r, op_resp) = ui.allocate_exact_size(vec2(26.0, 20.0), Sense::click());
-        ui.painter().rect_filled(r, CornerRadius::same(5), if op_resp.hovered() { field_strong() } else { field() });
-        ui.painter().galley(r.center() - g.size() / 2.0, g, text());
-        let op_resp = op_resp.on_hover_text(format!("{} · {}", tr(f.op.label()), tr("click to change")));
-        if op_resp.clicked() {
-            let i = StarOp::ALL.iter().position(|o| *o == f.op).unwrap_or(0);
-            f.op = StarOp::ALL[(i + 1) % StarOp::ALL.len()];
-        }
-        op_resp.context_menu(|ui| {
-            for o in StarOp::ALL {
-                if ui.selectable_label(f.op == o, format!("{}   {}", o.symbol(), tr(o.label()))).clicked() {
-                    f.op = o;
-                    ui.close();
-                }
-            }
-        });
-        // stars: click one to filter by it, click the same one again to turn the star filter off
-        let cur = f.stars.unwrap_or(0);
-        let mut hover_star = 0u8;
-        let mut star_rects = vec![];
-        for k in 1..=5u8 {
-            let (r, resp) = ui.allocate_exact_size(vec2(16.0, 20.0), Sense::click());
-            if resp.hovered() {
-                hover_star = k;
-            }
-            let help = if k == 1 { tr("1 star") } else { trf("%d stars", &[&k]) };
-            if resp.on_hover_text(help).clicked() {
-                f.stars = if f.stars == Some(k) { None } else { Some(k) };
-            }
-            star_rects.push(r);
-        }
-        for (i, r) in star_rects.iter().enumerate() {
-            let k = i as u8 + 1;
-            let lit = if hover_star > 0 { k <= hover_star } else { k <= cur };
-            let col = if lit { ACCENT } else { text_faint() };
-            ui.painter().text(r.center(), egui::Align2::CENTER_CENTER, if lit { "\u{2605}" } else { "\u{2606}" }, regular(13.0), col);
-        }
-        // how many are showing + clear
+        super::gallery::attribute_filters(ui, &mut f);
         if f.is_active() {
             let total = app.docs.len();
-            let shown = app.docs.iter().filter(|d| f.passes(&d.state)).count();
+            let shown = app.view().len();
             ui.add_space(10.0);
             ui.label(egui::RichText::new(trf("%d of %d photos", &[&shown, &total])).font(regular(10.5)).color(text_dim()));
             if icon_button(ui, "xmark.circle.fill", &tr("Clear filters"), false, 11.0).clicked() {
-                f = StripFilter { op: f.op, ..Default::default() };
+                f.clear();
             }
         }
+        if app.caps_lock {
+            ui.add_space(10.0);
+            ui.label(egui::RichText::new(tr("Auto advance")).font(semibold(10.0)).color(accent_text()))
+                .on_hover_text(tr("Caps Lock is on: flags, stars and labels move to the next photo"));
+        }
     });
-    app.strip_filter = f;
+    app.set_filter(f);
+    let _ = StarOp::Gte;
 }

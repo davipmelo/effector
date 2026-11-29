@@ -42,13 +42,13 @@ pub fn dialogs(ctx: &egui::Context, app: &mut AppState) {
         Dialog::ConfirmClose { ref ids } => {
             egui::Modal::new(Id::new("confirm-close")).frame(modal_frame()).show(ctx, |ui| {
                 ui.set_width(340.0);
-                let t = if ids.len() == 1 { tr("Close this image?") } else { trf("Close %d images?", &[&ids.len()]) };
+                let t = if ids.len() == 1 { tr("Remove this photo from the album?") } else { trf("Remove %d photos from the album?", &[&ids.len()]) };
                 ui.label(egui::RichText::new(t).font(semibold(14.0)).color(text()));
                 ui.add_space(6.0);
-                ui.label(egui::RichText::new(tr("Their effects will be removed from the workspace. Saved projects are not affected.")).font(regular(12.0)).color(text_dim()));
+                ui.label(egui::RichText::new(tr("Their edits, flags and collections go with them. The files stay on disk.")).font(regular(12.0)).color(text_dim()));
                 ui.add_space(12.0);
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    if pill_button(ui, &tr("Close"), true).clicked() {
+                    if pill_button(ui, &tr("Remove"), true).clicked() || ui.input(|i| i.key_pressed(egui::Key::Enter)) {
                         app.close_documents(ids);
                         keep = false;
                     }
@@ -108,6 +108,14 @@ pub fn dialogs(ctx: &egui::Context, app: &mut AppState) {
                             crate::swatches::save_palette(p.clone());
                             app.set_param(*layer, key, ParamValue::Palette(p), false);
                         }
+                        PromptKind::NewCollection { parent, is_set, add } => {
+                            let id = app.create_collection(&name, *parent, *is_set, add);
+                            if !*is_set {
+                                app.set_source(crate::app::SourceSel::Collection(id));
+                            }
+                        }
+                        PromptKind::RenameCollection(id) => app.rename_collection(*id, &name),
+                        PromptKind::RenameCopy(id) => app.rename_copy(*id, &name),
                     }
                 }
             }
@@ -180,7 +188,7 @@ pub fn settings_window(ctx: &egui::Context, app: &mut AppState) {
                         settings::update(|s| s.theme = t);
                     }
                     ui.add_space(6.0);
-                    if let Some(v) = toggle_row(ui, "Reopen the last image and layers on launch", s.reopen_last_session) {
+                    if let Some(v) = toggle_row(ui, "Reopen the last album on launch", s.reopen_last_session) {
                         settings::update(|s| s.reopen_last_session = v);
                     }
                     if let Some(v) = toggle_row(ui, "Preview effects and presets on hover", s.hover_preview) {

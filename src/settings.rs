@@ -107,6 +107,26 @@ pub struct Settings {
     pub monitor_tab: String,
     /// Vectorscope zoomed 2×.
     pub scope_zoom: bool,
+    // 1.0: albums and the Gallery
+    /// Album open when the app last quit (reopened on launch).
+    pub last_album: String,
+    pub recent_albums: Vec<String>,
+    /// The 0.9 session was turned into the "Previous Session" album.
+    pub session_migrated: bool,
+    /// Grid cell width in points.
+    pub grid_size: f64,
+    pub gallery_sort: String,
+    pub gallery_sort_desc: bool,
+    pub show_filter_bar: bool,
+    /// Fields of the 4 metadata filter columns.
+    pub filter_columns: Vec<String>,
+    /// Gallery grid: show file name / settings under each photo.
+    pub grid_info: bool,
+    /// Gallery side panels open.
+    pub gallery_left: bool,
+    pub gallery_right: bool,
+    /// Collapsed sections of the Gallery panels ("folders", "collections", set ids…).
+    pub collapsed: Vec<String>,
 }
 
 impl Default for Settings {
@@ -139,6 +159,18 @@ impl Default for Settings {
             crop_custom: vec![],
             monitor_tab: "histogram".into(),
             scope_zoom: false,
+            last_album: String::new(),
+            recent_albums: vec![],
+            session_migrated: false,
+            grid_size: 180.0,
+            gallery_sort: "captured".into(),
+            gallery_sort_desc: false,
+            show_filter_bar: true,
+            filter_columns: vec!["date".into(), "camera".into(), "lens".into(), "orientation".into()],
+            grid_info: true,
+            gallery_left: true,
+            gallery_right: true,
+            collapsed: vec![],
         }
     }
 }

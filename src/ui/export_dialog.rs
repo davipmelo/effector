@@ -45,7 +45,7 @@ pub fn export_dialog(ctx: &egui::Context, app: &mut AppState) {
     let ids: HashSet<Uuid> = match m.scope.as_str() {
         "selected" if !app.strip_selection.is_empty() => app.strip_selection.clone(),
         "all" => app.docs.iter().map(|d| d.id).collect(),
-        _ => app.active_id.into_iter().collect(),
+        _ => app.current_id().into_iter().collect(),
     };
     let mut close = false;
     let screen = ctx.content_rect();

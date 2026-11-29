@@ -6,6 +6,7 @@ pub mod canvas_view;
 pub mod dialogs;
 pub mod export_dialog;
 pub mod filmstrip;
+pub mod gallery;
 pub mod histogram;
 pub mod icons;
 pub mod image_picker;
@@ -20,9 +21,9 @@ pub mod widgets;
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use egui::{pos2, vec2, Align2, CornerRadius, Id, Rect, Sense, Ui};
+use egui::{pos2, vec2, CornerRadius, Id, Rect, Sense, Ui};
 
-use crate::app::AppState;
+use crate::app::{AppState, GalleryView, Module};
 use crate::gpu::T;
 use crate::l10n::{tr, trf};
 use crate::model::LayerTreeRead;
@@ -72,7 +73,6 @@ pub struct EffectorUi {
     last_title: String,
     first_frame: bool,
     pending_open: Vec<PathBuf>,
-    confirm_quit: bool,
     allow_close: bool,
     presets_rect: Rect,
     filmstrip_rect: Rect,
@@ -119,7 +119,6 @@ impl EffectorUi {
             last_title: String::new(),
             first_frame: true,
             pending_open: open,
-            confirm_quit: false,
             allow_close: false,
             presets_rect: Rect::NOTHING,
             filmstrip_rect: Rect::NOTHING,
@@ -204,13 +203,40 @@ impl EffectorUi {
                 continue;
             }
             if !combo.has_modifier() {
-                let tool_key = matches!(action, Action::Crop | Action::ToolEdit | Action::ToolCanvas | Action::ToolMasks);
+                let tool_key = matches!(action, Action::Crop | Action::ToolEdit | Action::ToolCanvas | Action::ToolMasks | Action::GridView | Action::LoupeView | Action::LabModule);
                 if picker_open || focus_eats || self.app.show_command_palette || (self.app.is_cropping && !tool_key) {
                     continue;
                 }
             }
-            if action == Action::SelectAll && self.strip_focused && !self.app.docs.is_empty() {
-                self.app.strip_selection = self.app.docs.iter().map(|d| d.id).collect();
+            let gallery = self.app.module == Module::Gallery;
+            if action == Action::SelectAll && (gallery || self.strip_focused) && !self.app.docs.is_empty() {
+                self.app.strip_selection = self.app.view().iter().copied().collect();
+                continue;
+            }
+            if gallery && matches!(action, Action::Delete) {
+                let ids = self.app.target_photos();
+                self.app.request_close(ids);
+                continue;
+            }
+            if gallery && matches!(action, Action::Undo | Action::Redo) {
+                if let Some(f) = self.app.focus {
+                    self.app.undo_photo(f, action == Action::Redo);
+                }
+                continue;
+            }
+            // Z in the loupe zooms to 100 % (Lightroom); in the grid it opens the loupe
+            if gallery && action == Action::ZoomFit {
+                if self.app.gallery_view == GalleryView::Loupe {
+                    self.app.loupe_zoom = !self.app.loupe_zoom;
+                    self.app.loupe_anchor = vec2(0.5, 0.5);
+                    self.app.loupe_pan = egui::Vec2::ZERO;
+                } else {
+                    self.app.show_loupe();
+                }
+                continue;
+            }
+            // Lab-only commands do nothing in the Gallery (F, J, mask keys…)
+            if gallery && action.lab_only() {
                 continue;
             }
             if action == Action::Delete && self.strip_focused && settings::get().show_filmstrip && !self.app.docs.is_empty() {
@@ -231,7 +257,7 @@ impl EffectorUi {
             self.app.select_all_layers();
         }
         // ⌘0 always fits; ⌘, opens settings
-        if ctx.input(|i| i.modifiers.command && i.key_pressed(egui::Key::Num0)) {
+        if self.app.module == Module::Lab && ctx.input(|i| i.modifiers.command && i.key_pressed(egui::Key::Num0)) {
             self.app.set_zoom(None);
         }
         if ctx.input(|i| i.modifiers.command && i.key_pressed(egui::Key::Comma)) {
@@ -245,48 +271,100 @@ impl EffectorUi {
         let ctx = ui.ctx().clone();
         let rect = ui.available_rect_before_wrap();
         let has = self.app.has_image();
-        // centre title
-        let c = pos2(rect.center().x, rect.center().y - 4.0);
-        let g = ui.painter().layout_no_wrap("EFFECTOR".into(), semibold(12.5), text());
-        let pill = Rect::from_center_size(c, vec2(g.size().x + 32.0 + 6.0, 20.0));
-        ui.painter().rect_filled(pill, CornerRadius::same(255), field());
-        ui.painter().galley(pill.center() - g.size() / 2.0, g, text());
-        ui.painter().text(pos2(c.x, pill.bottom() + 7.0), Align2::CENTER_CENTER, format!("v{VERSION}"), mono(8.5), with_alpha(text_faint(), 0.8));
+        let lab = self.app.module == Module::Lab;
+        // centre: Gallery | Lab
+        gallery::module_tabs(ui, &mut self.app, pos2(rect.center().x, rect.center().y));
         ui.horizontal_centered(|ui| {
             ui.spacing_mut().item_spacing.x = 4.0;
             ui.add_space(8.0);
             self.main_menu(ui);
-            if tool_button(ui, "folder", &format!("{}  {}", tr("Open…"), shortcuts::display(Action::Open)), true, false).clicked() {
-                self.app.perform(Action::Open, &ctx);
-            }
-            if tool_button(ui, "square.and.arrow.down", &format!("{}  {}", tr("Save Project"), shortcuts::display(Action::Save)), has, false).clicked() {
-                self.app.save(false);
+            // album: name + menu (new, open, recent)
+            let name = self.app.album_name().unwrap_or_else(|| tr("No album"));
+            let resp = ui.add(
+                egui::Button::new(rich_job(&format!("{}  {name}  {}", icon_text("photo.stack"), icon_text("chevron.down")), medium(12.0), text(), None))
+                    .fill(field())
+                    .corner_radius(CornerRadius::same(7))
+                    .min_size(vec2(0.0, 28.0)),
+            );
+            let resp = resp.on_hover_text(self.app.album.as_ref().map(|a| a.path.display().to_string()).unwrap_or_else(|| tr("Create or open an album")));
+            let app = &mut self.app;
+            egui::Popup::menu(&resp).show(|ui| {
+                ui.set_min_width(240.0);
+                if ui.add(egui::Button::new(tr("New Album…")).shortcut_text(shortcuts::display(Action::NewAlbum))).clicked() {
+                    app.new_album_panel();
+                    ui.close();
+                }
+                if ui.add(egui::Button::new(tr("Open Album…")).shortcut_text(shortcuts::display(Action::Open))).clicked() {
+                    app.open_album_panel();
+                    ui.close();
+                }
+                let cur = app.album.as_ref().map(|a| a.path.to_string_lossy().to_string());
+                let recents: Vec<String> = settings::get().recent_albums.into_iter().filter(|p| Some(p) != cur.as_ref() && std::path::Path::new(p).exists()).take(8).collect();
+                if !recents.is_empty() {
+                    ui.separator();
+                    ui.label(egui::RichText::new(spaced_upper(&tr("Recent"))).font(section_font()).color(text_faint()));
+                    for p in recents {
+                        let n = std::path::Path::new(&p).file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_default();
+                        if ui.button(n).on_hover_text(&p).clicked() {
+                            app.open_album(std::path::Path::new(&p));
+                            ui.close();
+                        }
+                    }
+                }
+                if let Some(p) = app.album.as_ref().map(|a| a.path.clone()) {
+                    ui.separator();
+                    let label = if shortcuts::IS_MAC { tr("Show in Finder") } else { tr("Show in Explorer") };
+                    if ui.button(label).clicked() {
+                        filmstrip::reveal(&p);
+                        ui.close();
+                    }
+                    if ui.button(tr("Close Album")).clicked() {
+                        app.close_album();
+                        settings::update(|s| s.last_album.clear());
+                        ui.close();
+                    }
+                }
+            });
+            let has_album = self.app.has_album();
+            if tool_button(ui, "photo.badge.plus", &format!("{}  {}", tr("Import Photos…"), shortcuts::display(Action::Import)), has_album, false).clicked() {
+                self.app.import_panel();
             }
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 ui.add_space(8.0);
                 if tool_button(ui, "gearshape", &format!("{}  {}", tr("Settings"), if shortcuts::IS_MAC { "⌘," } else { "Ctrl+," }), true, self.app.show_settings).clicked() {
                     self.app.show_settings = !self.app.show_settings;
                 }
-                if tool_button(ui, "square.split.2x1", &format!("{}  {}", tr("Toggle Before / After"), shortcuts::display(Action::BeforeAfter)), has, self.app.show_original).clicked() {
-                    self.app.perform(Action::BeforeAfter, &ctx);
+                if lab {
+                    if tool_button(ui, "square.split.2x1", &format!("{}  {}", tr("Toggle Before / After"), shortcuts::display(Action::BeforeAfter)), has, self.app.show_original).clicked() {
+                        self.app.perform(Action::BeforeAfter, &ctx);
+                    }
+                    if tool_button(ui, "rectangle.split.2x1", &format!("{}  {}", tr("Split Before / After"), shortcuts::display(Action::Compare)), has, self.app.compare_split).clicked() {
+                        self.app.perform(Action::Compare, &ctx);
+                    }
                 }
-                if tool_button(ui, "rectangle.split.2x1", &format!("{}  {}", tr("Split Before / After"), shortcuts::display(Action::Compare)), has, self.app.compare_split).clicked() {
-                    self.app.perform(Action::Compare, &ctx);
+                let (cu, cr) = if lab { (self.app.can_undo(), self.app.can_redo()) } else { self.gallery_undo_state() };
+                if tool_button(ui, "arrow.uturn.forward", &format!("{}  {}", tr("Redo"), shortcuts::display(Action::Redo)), cr, false).clicked() {
+                    self.app.perform(Action::Redo, &ctx);
                 }
-                if tool_button(ui, "arrow.uturn.forward", &format!("{}  {}", tr("Redo"), shortcuts::display(Action::Redo)), self.app.can_redo(), false).clicked() {
-                    self.app.redo();
-                }
-                if tool_button(ui, "arrow.uturn.backward", &format!("{}  {}", tr("Undo"), shortcuts::display(Action::Undo)), self.app.can_undo(), false).clicked() {
-                    self.app.undo();
+                if tool_button(ui, "arrow.uturn.backward", &format!("{}  {}", tr("Undo"), shortcuts::display(Action::Undo)), cu, false).clicked() {
+                    self.app.perform(Action::Undo, &ctx);
                 }
             });
         });
+    }
+
+    fn gallery_undo_state(&self) -> (bool, bool) {
+        match self.app.focus.and_then(|f| self.app.slot(f)) {
+            Some(d) => (!d.undo.is_empty() || !d.history_loaded, !d.redo.is_empty()),
+            None => (false, false),
+        }
     }
 
     fn main_menu(&mut self, ui: &mut Ui) {
         let ctx = ui.ctx().clone();
         let resp = tool_button(ui, "line.3.horizontal", &tr("Menu"), true, false);
         let has = self.app.has_image();
+        let album = self.app.has_album();
         let app = &mut self.app;
         egui::Popup::menu(&resp).show(|ui| {
             ui.set_min_width(240.0);
@@ -298,22 +376,26 @@ impl EffectorUi {
                 }
             };
             ui.menu_button(tr("File"), |ui| {
+                item(ui, app, Action::NewAlbum, true);
                 item(ui, app, Action::Open, true);
                 ui.separator();
-                item(ui, app, Action::Save, has);
-                item(ui, app, Action::SaveAs, has);
+                item(ui, app, Action::Import, album);
+                if ui.add_enabled(album, egui::Button::new(tr("Import Files…"))).clicked() {
+                    app.import_files_panel();
+                    ui.close();
+                }
                 ui.separator();
-                item(ui, app, Action::CloseImage, has);
-                ui.separator();
-                item(ui, app, Action::Export, has);
+                let n = app.target_photos().len();
+                item(ui, app, Action::Export, n > 0);
                 item(ui, app, Action::CopyResult, has);
+                ui.separator();
+                item(ui, app, Action::CloseImage, n > 0);
             });
             ui.menu_button(tr("Edit"), |ui| {
-                let (cu, cr) = (app.can_undo(), app.can_redo());
-                item(ui, app, Action::Undo, cu);
-                item(ui, app, Action::Redo, cr);
+                item(ui, app, Action::Undo, true);
+                item(ui, app, Action::Redo, true);
                 ui.separator();
-                item(ui, app, Action::Paste, true);
+                item(ui, app, Action::Paste, album);
                 ui.separator();
                 let sel = !app.selected_ids.is_empty();
                 item(ui, app, Action::CopyLayers, sel);
@@ -323,7 +405,32 @@ impl EffectorUi {
                     app.select_all_layers();
                     ui.close();
                 }
-                item(ui, app, Action::Deselect, has);
+                item(ui, app, Action::Deselect, true);
+            });
+            ui.menu_button(tr("Photo"), |ui| {
+                let n = app.target_photos().len() > 0;
+                item(ui, app, Action::FlagPick, n);
+                item(ui, app, Action::FlagReject, n);
+                item(ui, app, Action::Unflag, n);
+                ui.separator();
+                for a in [Action::Rate0, Action::Rate1, Action::Rate2, Action::Rate3, Action::Rate4, Action::Rate5] {
+                    item(ui, app, a, n);
+                }
+                ui.separator();
+                for a in [Action::LabelRed, Action::LabelYellow, Action::LabelGreen, Action::LabelBlue, Action::LabelPurple] {
+                    item(ui, app, a, n);
+                }
+                ui.separator();
+                item(ui, app, Action::VirtualCopy, n);
+                item(ui, app, Action::NewCollection, album);
+                item(ui, app, Action::ShowInExplorer, n);
+                ui.separator();
+                let many = app.strip_selection.len() >= 2;
+                item(ui, app, Action::SyncSettings, many);
+                item(ui, app, Action::CopySettings, has);
+                let can_paste = app.has_copied_settings();
+                item(ui, app, Action::PasteSettings, can_paste);
+                item(ui, app, Action::ResetSettings, n);
             });
             ui.menu_button(tr("Image"), |ui| {
                 item(ui, app, Action::ToolEdit, has);
@@ -333,13 +440,6 @@ impl EffectorUi {
                 ui.separator();
                 item(ui, app, Action::BeforeAfter, has);
                 item(ui, app, Action::Compare, has);
-                ui.separator();
-                let many = app.strip_selection.len() >= 2;
-                item(ui, app, Action::SyncSettings, many);
-                item(ui, app, Action::CopySettings, has);
-                let can_paste = app.has_copied_settings();
-                item(ui, app, Action::PasteSettings, can_paste);
-                item(ui, app, Action::ResetSettings, has);
             });
             ui.menu_button(tr("Layer"), |ui| {
                 item(ui, app, Action::CommandPalette, has);
@@ -357,6 +457,14 @@ impl EffectorUi {
                 item(ui, app, Action::MoveDown, sel.is_some());
             });
             ui.menu_button(tr("View"), |ui| {
+                item(ui, app, Action::GridView, album);
+                item(ui, app, Action::LoupeView, album);
+                item(ui, app, Action::LabModule, album);
+                ui.separator();
+                item(ui, app, Action::ToggleFilterBar, album);
+                item(ui, app, Action::ThumbBigger, album);
+                item(ui, app, Action::ThumbSmaller, album);
+                ui.separator();
                 item(ui, app, Action::ZoomIn, has);
                 item(ui, app, Action::ZoomOut, has);
                 item(ui, app, Action::ZoomFit, has);
@@ -364,7 +472,7 @@ impl EffectorUi {
                 item(ui, app, Action::Present, has);
                 ui.separator();
                 item(ui, app, Action::Filmstrip, true);
-                let many = app.docs.len() >= 2;
+                let many = app.view().len() >= 2;
                 item(ui, app, Action::PrevImage, many);
                 item(ui, app, Action::NextImage, many);
                 ui.separator();
@@ -384,7 +492,6 @@ impl EffectorUi {
             }
         });
     }
-
     // MARK: - Info bar
 
     fn info_bar(&mut self, ui: &mut Ui) {
@@ -399,10 +506,11 @@ impl EffectorUi {
             if let Some(src) = self.app.source() {
                 let st = self.app.state();
                 let (w, h) = src.cropped_size(&st.crop);
-                if self.app.docs.len() > 1 {
-                    if let Some(i) = self.app.active_index() {
-                        ui.label(egui::RichText::new(format!("{} / {}", i + 1, self.app.docs.len())).font(value_font()).color(text_dim()))
-                            .on_hover_text(trf("Image %d of %d · ← → to switch", &[&(i + 1), &self.app.docs.len()]));
+                let n = self.app.view().len();
+                if n > 1 {
+                    if let Some(i) = self.app.active_id.and_then(|a| self.app.view().iter().position(|x| *x == a)) {
+                        ui.label(egui::RichText::new(format!("{} / {}", i + 1, n)).font(value_font()).color(text_dim()))
+                            .on_hover_text(trf("Image %d of %d · ← → to switch", &[&(i + 1), &n]));
                         sep(ui);
                     }
                 }
@@ -427,19 +535,18 @@ impl EffectorUi {
                 sep(ui);
                 let n = st.layers.flattened().iter().filter(|r| !r.0.is_group).count();
                 info_item(ui, "square.3.layers.3d", &trf("%d layers", &[&n]), "Layers");
-                if self.app.is_dirty() {
-                    sep(ui);
-                    ui.horizontal(|ui| {
-                        ui.spacing_mut().item_spacing.x = 4.0;
-                        let (r, _) = ui.allocate_exact_size(vec2(6.0, 6.0), Sense::hover());
-                        ui.painter().circle_filled(r.center(), 3.0, ACCENT);
-                        ui.label(egui::RichText::new(if self.app.project_path().is_none() { tr("Not saved") } else { tr("Edited") }).font(font.clone()).color(text_dim()));
-                    })
-                    .response
-                    .on_hover_text(tr("Unsaved changes are kept automatically and come back when you reopen the app"));
+                if let Some(d) = self.app.doc() {
+                    if d.master.is_some() {
+                        sep(ui);
+                        info_item(ui, "doc.on.doc", &d.copy_name.clone(), "Virtual Copy");
+                    }
                 }
             } else {
-                ui.label(egui::RichText::new(tr("No image open")).font(font.clone()).color(text_faint()));
+                let msg = if self.app.is_loading_source() { tr("Loading the original…") } else { tr("No image open") };
+                if self.app.is_loading_source() {
+                    ui.add(egui::Spinner::new().size(11.0));
+                }
+                ui.label(egui::RichText::new(msg).font(font.clone()).color(text_faint()));
             }
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 ui.add_space(12.0);
@@ -529,34 +636,6 @@ impl EffectorUi {
             others.sort_by_key(|p| p.file_name().map(|f| f.to_string_lossy().to_lowercase()).unwrap_or_default());
             self.app.open_paths(others);
         }
-    }
-
-    fn quit_dialog(&mut self, ctx: &egui::Context) {
-        egui::Modal::new(Id::new("quit")).show(ctx, |ui| {
-            ui.set_width(340.0);
-            ui.label(egui::RichText::new(tr("Save changes to this project?")).font(semibold(14.0)).color(text()));
-            ui.add_space(6.0);
-            ui.label(egui::RichText::new(tr("Your changes will be lost if you don't save them.")).font(regular(12.0)).color(text_dim()));
-            ui.add_space(12.0);
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if pill_button(ui, &tr("Save"), true).clicked() {
-                    self.app.save(false);
-                    if !self.app.is_dirty() {
-                        self.allow_close = true;
-                        ctx.send_viewport_cmd(egui::ViewportCommand::Close);
-                    }
-                    self.confirm_quit = false;
-                }
-                if pill_button(ui, &tr("Don't Save"), false).clicked() {
-                    self.allow_close = true;
-                    self.confirm_quit = false;
-                    ctx.send_viewport_cmd(egui::ViewportCommand::Close);
-                }
-                if pill_button(ui, &tr("Cancel"), false).clicked() {
-                    self.confirm_quit = false;
-                }
-            });
-        });
     }
 }
 
@@ -649,31 +728,21 @@ impl eframe::App for EffectorUi {
                 crate::updater::check(move || c.request_repaint());
             }
             let files = std::mem::take(&mut self.pending_open);
-            if files.is_empty() {
-                self.app.restore_session();
-            } else {
+            self.app.startup();
+            if !files.is_empty() {
                 self.app.open_paths(files);
             }
         }
         // window title
-        let title = match (self.app.project_path(), self.app.doc()) {
-            (Some(p), _) => p.file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_default(),
-            (None, Some(d)) => d.file_name.clone(),
-            _ => "EFFECTOR".into(),
-        };
+        let title = self.app.album_name().unwrap_or_else(|| "EFFECTOR".into());
         if title != self.last_title {
             ctx.send_viewport_cmd(egui::ViewportCommand::Title(if title == "EFFECTOR" { title.clone() } else { format!("{title} — EFFECTOR") }));
             self.last_title = title;
         }
         // close requests
+        // the album saves itself: closing only waits for the last writes
         if ctx.input(|i| i.viewport().close_requested()) && !self.allow_close {
-            let s = settings::get();
-            if s.reopen_last_session {
-                self.app.save_session(true);
-            } else if self.app.is_dirty() && !self.app.layers().is_empty() {
-                ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
-                self.confirm_quit = true;
-            }
+            self.app.save_session(true);
         }
         self.app.tick(&ctx);
         if self.app.quit_for_update {
@@ -700,54 +769,56 @@ impl eframe::App for EffectorUi {
             texs.mask = self.mask_tex.sync(rs, mask, false);
         }
 
-        let presenting = self.app.presenting;
+        let presenting = self.app.presenting && self.app.module == Module::Lab;
         let (hide_all, hide_side) = (self.app.hide_all_panels, self.app.hide_side_panels || self.app.hide_all_panels);
-        if !presenting {
-            if !hide_all {
-                egui::Panel::top("toolbar").exact_size(46.0).frame(egui::Frame::new().fill(panel_bg())).show_separator_line(true).show(ui, |ui| self.toolbar(ui));
-            }
-            let s = settings::get();
-            let total = ui.available_width();
-            let max_left = 200f32.max(480f32.min(total - s.right_width as f32 - 420.0));
-            let max_right = 240f32.max(520f32.min(total - s.left_width as f32 - 420.0));
-            if !hide_side {
-                let left = egui::Panel::left("left")
-                    .resizable(true)
-                    .default_size(s.left_width as f32)
-                    .size_range(200.0..=max_left)
-                    .frame(egui::Frame::new().fill(panel_bg()))
-                    .show(ui, |ui| self.sidebar(ui));
-                let right = egui::Panel::right("right")
-                    .resizable(true)
-                    .default_size(s.right_width as f32)
-                    .size_range(240.0..=max_right)
-                    .frame(egui::Frame::new().fill(panel_bg()))
-                    .show(ui, |ui| self.right_sidebar(ui));
-                let (lw, rw) = (left.response.rect.width() as f64, right.response.rect.width() as f64);
-                if (lw - s.left_width).abs() > 1.0 || (rw - s.right_width).abs() > 1.0 {
-                    settings::update(|s| {
-                        s.left_width = lw;
-                        s.right_width = rw;
-                    });
-                }
-            }
-            self.filmstrip_rect = Rect::NOTHING;
-            if !hide_all {
-                egui::Panel::bottom("infobar").exact_size(28.0).frame(egui::Frame::new().fill(panel_bg())).show_separator_line(true).show(ui, |ui| self.info_bar(ui));
-                if settings::get().show_filmstrip && !self.app.docs.is_empty() {
-                    let fr = egui::Panel::bottom("filmstrip").exact_size(84.0).frame(egui::Frame::new().fill(panel_bg())).show_separator_line(false).show(ui, |ui| filmstrip::filmstrip(ui, &mut self.app));
-                    // the filter bar sits right above the strip (0.9.3)
-                    let fb = egui::Panel::bottom("filterbar").exact_size(26.0).frame(egui::Frame::new().fill(panel_bg())).show_separator_line(false).show(ui, |ui| filmstrip::filter_bar(ui, &mut self.app));
-                    self.filmstrip_rect = fr.response.rect.union(fb.response.rect);
-                }
-            }
-            if let Some(p) = ctx.input(|i| if i.pointer.any_pressed() { i.pointer.interact_pos() } else { None }) {
-                self.strip_focused = self.filmstrip_rect.contains(p);
-            }
+        if !presenting && !hide_all {
+            egui::Panel::top("toolbar").exact_size(46.0).frame(egui::Frame::new().fill(panel_bg())).show_separator_line(true).show(ui, |ui| self.toolbar(ui));
         }
-        egui::CentralPanel::no_frame().show(ui, |ui| {
-            canvas_view::canvas(ui, &mut self.app, &texs);
-        });
+        // no album open: the welcome card (you always work inside an album)
+        if !self.app.has_album() {
+            egui::CentralPanel::no_frame().show(ui, |ui| gallery::welcome(ui, &mut self.app));
+        } else if self.app.module == Module::Gallery {
+            self.gallery_layout(ui, hide_all, hide_side);
+        } else {
+            if !presenting {
+                let s = settings::get();
+                let total = ui.available_width();
+                let max_left = 200f32.max(480f32.min(total - s.right_width as f32 - 420.0));
+                let max_right = 240f32.max(520f32.min(total - s.left_width as f32 - 420.0));
+                if !hide_side {
+                    let left = egui::Panel::left("left")
+                        .resizable(true)
+                        .default_size(s.left_width as f32)
+                        .size_range(200.0..=max_left)
+                        .frame(egui::Frame::new().fill(panel_bg()))
+                        .show(ui, |ui| self.sidebar(ui));
+                    let right = egui::Panel::right("right")
+                        .resizable(true)
+                        .default_size(s.right_width as f32)
+                        .size_range(240.0..=max_right)
+                        .frame(egui::Frame::new().fill(panel_bg()))
+                        .show(ui, |ui| self.right_sidebar(ui));
+                    let (lw, rw) = (left.response.rect.width() as f64, right.response.rect.width() as f64);
+                    if (lw - s.left_width).abs() > 1.0 || (rw - s.right_width).abs() > 1.0 {
+                        settings::update(|s| {
+                            s.left_width = lw;
+                            s.right_width = rw;
+                        });
+                    }
+                }
+                self.filmstrip_rect = Rect::NOTHING;
+                if !hide_all {
+                    egui::Panel::bottom("infobar").exact_size(28.0).frame(egui::Frame::new().fill(panel_bg())).show_separator_line(true).show(ui, |ui| self.info_bar(ui));
+                    self.strip_panels(ui);
+                }
+                if let Some(p) = ctx.input(|i| if i.pointer.any_pressed() { i.pointer.interact_pos() } else { None }) {
+                    self.strip_focused = self.filmstrip_rect.contains(p);
+                }
+            }
+            egui::CentralPanel::no_frame().show(ui, |ui| {
+                canvas_view::canvas(ui, &mut self.app, &texs);
+            });
+        }
         if self.app.show_command_palette {
             browsers::command_palette(&ctx, &mut self.app);
         }
@@ -761,9 +832,6 @@ impl eframe::App for EffectorUi {
         if self.app.show_update_popup && self.app.dialog.is_none() && !self.app.show_export {
             dialogs::update_popup(&ctx, &mut self.app);
         }
-        if self.confirm_quit {
-            self.quit_dialog(&ctx);
-        }
         self.handle_drops(&ctx);
         self.screenshot_mode(&ctx);
         // repaint while files hover (drop highlight)
@@ -773,9 +841,7 @@ impl eframe::App for EffectorUi {
     }
 
     fn on_exit(&mut self) {
-        if settings::get().reopen_last_session {
-            self.app.save_session(true);
-        }
+        self.app.save_session(true);
     }
 
     fn clear_color(&self, _visuals: &egui::Visuals) -> [f32; 4] {
@@ -813,8 +879,8 @@ impl EffectorUi {
                 }
                 "doc" => {
                     let i: usize = arg.parse().unwrap_or(0);
-                    if let Some(id) = self.app.docs.get(i).map(|d| d.id) {
-                        self.app.activate(id);
+                    if let Some(id) = self.app.view().get(i).copied() {
+                        self.app.set_focus(id, true);
                     }
                 }
                 "browser" => self.app.show_effect_browser = true,
@@ -835,8 +901,51 @@ impl EffectorUi {
                 // flag / rate:<0-5>: the active photo; ffilter:<flag|noflag> / sfilter:<n>: filmstrip filters
                 "flag" => self.app.set_rating(Some(true), None),
                 "rate" => self.app.set_rating(None, Some(arg.parse().unwrap_or(0))),
-                "ffilter" => self.app.strip_filter.flag = Some(arg != "noflag"),
-                "sfilter" => self.app.strip_filter.stars = arg.parse().ok(),
+                "ffilter" => {
+                    let mut f = self.app.filter.clone();
+                    if arg == "noflag" { f.unflagged = true } else { f.picked = true }
+                    self.app.set_filter(f);
+                }
+                "sfilter" => {
+                    let mut f = self.app.filter.clone();
+                    f.stars = arg.parse().ok();
+                    self.app.set_filter(f);
+                }
+                // album:<path>: opens (or creates) an album; import:<folder>; grid / loupe / lab;
+                // meta: the metadata columns; colour:<red…>: label of the current photo; vcopy
+                "album" => {
+                    let p = std::path::Path::new(arg);
+                    if p.exists() {
+                        self.app.open_album(p);
+                    } else {
+                        let _ = self.app.create_album(p);
+                    }
+                }
+                "import" => self.app.import_paths(vec![std::path::PathBuf::from(arg)]),
+                "grid" => self.app.show_grid(),
+                "loupe" => self.app.show_loupe(),
+                "lab" => self.app.show_lab(),
+                "next" => self.app.activate_next(1),
+                "meta" => {
+                    let mut f = self.app.filter.clone();
+                    f.metadata_on = true;
+                    self.app.set_filter(f);
+                }
+                "colour" => self.app.set_marks(None, None, Some(arg)),
+                "reject" => self.app.set_marks(Some(-1), None, None),
+                "vcopy" => self.app.create_virtual_copies(),
+                "coll" => {
+                    let ids: Vec<uuid::Uuid> = self.app.view().iter().take(5).copied().collect();
+                    let id = self.app.create_collection(arg, None, false, &ids);
+                    self.app.set_source(crate::app::SourceSel::Collection(id));
+                }
+                "selall" => self.app.strip_selection = self.app.view().iter().copied().collect(),
+                // relink:<old folder>|<new folder>
+                "relink" => {
+                    if let Some((a, b)) = arg.split_once('|') {
+                        self.app.relink_folder(std::path::PathBuf::from(a), std::path::PathBuf::from(b));
+                    }
+                }
                 // group: groups every layer; label:<colour>: colour label of the selected layer
                 "group" => {
                     self.app.select_all_layers();
@@ -944,6 +1053,56 @@ impl EffectorUi {
             self.allow_close = true;
             ctx.send_viewport_cmd(egui::ViewportCommand::Close);
         }
+    }
+
+    fn strip_panels(&mut self, ui: &mut Ui) {
+        if settings::get().show_filmstrip && !self.app.docs.is_empty() {
+            let fr = egui::Panel::bottom("filmstrip").exact_size(84.0).frame(egui::Frame::new().fill(panel_bg())).show_separator_line(false).show(ui, |ui| filmstrip::filmstrip(ui, &mut self.app));
+            // the filter bar sits right above the strip
+            let fb = egui::Panel::bottom("filterbar").exact_size(26.0).frame(egui::Frame::new().fill(panel_bg())).show_separator_line(false).show(ui, |ui| filmstrip::filter_bar(ui, &mut self.app));
+            self.filmstrip_rect = fr.response.rect.union(fb.response.rect);
+        }
+    }
+
+    /// Gallery: folders & collections | toolbar, filter bar, grid or loupe | information.
+    fn gallery_layout(&mut self, ui: &mut Ui, hide_all: bool, hide_side: bool) {
+        let s = settings::get();
+        let total = ui.available_width();
+        if !hide_side {
+            let max_left = 200f32.max(420f32.min(total - s.right_width as f32 - 480.0));
+            let max_right = 220f32.max(440f32.min(total - s.left_width as f32 - 480.0));
+            egui::Panel::left("gallery-left")
+                .resizable(true)
+                .default_size(s.left_width.min(300.0) as f32)
+                .size_range(200.0..=max_left)
+                .frame(egui::Frame::new().fill(panel_bg()))
+                .show(ui, |ui| gallery::left_panel(ui, &mut self.app));
+            egui::Panel::right("gallery-right")
+                .resizable(true)
+                .default_size(s.right_width.min(300.0) as f32)
+                .size_range(220.0..=max_right)
+                .frame(egui::Frame::new().fill(panel_bg()))
+                .show(ui, |ui| gallery::right_panel(ui, &mut self.app));
+        }
+        self.filmstrip_rect = Rect::NOTHING;
+        if !hide_all {
+            egui::Panel::top("gallery-tools").exact_size(36.0).frame(egui::Frame::new().fill(panel_bg())).show_separator_line(false).show(ui, |ui| gallery::toolbar(ui, &mut self.app));
+            if self.app.show_filter_bar && self.app.gallery_view == GalleryView::Grid {
+                let h = gallery::filter_bar_height(&self.app);
+                egui::Panel::top("gallery-filter").exact_size(h).frame(egui::Frame::new().fill(panel_bg2())).show_separator_line(false).show(ui, |ui| gallery::filter_bar(ui, &mut self.app));
+            }
+            if self.app.gallery_view == GalleryView::Loupe {
+                self.strip_panels(ui);
+            }
+        }
+        egui::CentralPanel::no_frame().show(ui, |ui| {
+            let rect = ui.available_rect_before_wrap();
+            match self.app.gallery_view {
+                GalleryView::Grid => gallery::grid(ui, &mut self.app),
+                GalleryView::Loupe => gallery::loupe(ui, &mut self.app),
+            }
+            gallery::canvas_toast(ui, &self.app, rect);
+        });
     }
 
     /// Histogram, tool strip and tool panel, with Reset / Export pinned to the bottom (the mirror of
