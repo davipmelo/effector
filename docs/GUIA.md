@@ -105,7 +105,7 @@
 - **Clique direito fora da imagem** escolhe a cor de fundo da área central: branco, quatro cinzas ou preto (a linha inteira de cada opção é clicável).
 - As duas barras laterais são **redimensionáveis**: arraste a divisória. Duplo clique na divisória volta à largura padrão.
 - As seções retráteis das barras laterais ficam em **cartões com contorno**, para ver o que pertence a cada seção. O nome do app e a versão ficam fixos embaixo da barra da esquerda.
-- **Passe o mouse sobre qualquer botão para ver o nome e o atalho.
+- Passe o mouse sobre qualquer botão para ver o nome e o atalho.
 - O app **reabre o último álbum** ao ser aberto de novo (dá para desligar em Configurações). Configurações, atalhos, favoritos, presets, paletas, degradês e LUTs são sempre salvos.
 
 ## Visualização
